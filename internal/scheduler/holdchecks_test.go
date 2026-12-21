@@ -32,30 +32,38 @@ func TestOperatorHoldSaysWhoHoldsTheTicketNow(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ctx := context.Background()
-			st := storetest.Open(t)
-			run, err := st.CreateRun(ctx, store.Run{Epic: "E", StartedBy: "test", State: "running"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := st.SaveTicket(ctx, store.Ticket{RunID: run.ID, Key: "DEV-1", State: tt.state}); err != nil {
-				t.Fatal(err)
-			}
-			body, _ := json.Marshal(hold)
-			for _, kind := range tt.events {
-				if _, err := st.AppendEvent(ctx, store.Event{RunID: run.ID, Kind: kind, Subject: "DEV-1", Body: string(body)}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			h, held, err := OperatorHold(ctx, st, run.ID, "DEV-1")
-			if err != nil {
-				t.Fatal(err)
-			}
+			h, held := operatorHoldAfter(t, hold, tt.state, tt.events)
 			if held != tt.held || (held && h.By != "naresh") {
 				t.Errorf("OperatorHold = %+v, %v; want held %v by naresh", h, held, tt.held)
 			}
 		})
 	}
+}
+
+// operatorHoldAfter is OperatorHold of DEV-1, in state, after events about
+// it, each with hold as its body.
+func operatorHoldAfter(t *testing.T, hold HoldAsked, state string, events []string) (HoldAsked, bool) {
+	t.Helper()
+	ctx := context.Background()
+	st := storetest.Open(t)
+	run, err := st.CreateRun(ctx, store.Run{Epic: "E", StartedBy: "test", State: "running"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveTicket(ctx, store.Ticket{RunID: run.ID, Key: "DEV-1", State: state}); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(hold)
+	for _, kind := range events {
+		if _, err := st.AppendEvent(ctx, store.Event{RunID: run.ID, Kind: kind, Subject: "DEV-1", Body: string(body)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h, held, err := OperatorHold(ctx, st, run.ID, "DEV-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h, held
 }
 
 // afm hold of a ticket in a round on its open pull request stops the round

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -159,7 +160,7 @@ type blockedQueue struct{}
 
 func (blockedQueue) AdmitCheck(ctx context.Context, _, _ string) (func(context.Context, sandbox.CheckRun), error) {
 	<-ctx.Done()
-	return nil, context.Cause(ctx)
+	return nil, fmt.Errorf("no room: %w", context.Cause(ctx))
 }
 
 // A request waiting in the check queue as its ticket is held never starts,
