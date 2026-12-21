@@ -14,6 +14,19 @@ running it.
 - State confidence honestly and correct mistakes plainly.
 - Anything organisation-specific (trackers, repos, rules of one team) belongs in a pack, never in this repo.
 
+## Keep other organisations out
+
+afm is tried out on other organisations' repos, and bugs are often found there. Nothing from
+those organisations goes into this project: not into code, comments, docs, tests, commit
+messages, pull requests, issues or ticket comments.
+
+- No organisation, customer or person names, no repo or service names, no ticket keys from
+  their tracker, no run or pull request numbers, logs, data or file paths from their systems.
+- Describe the failure generically and use neutral examples (`acme/api`, `ABC-12`).
+- Ticket keys from this project's own tracker do not go into code, comments or docs either:
+  say why the code does what it does, not which ticket asked for it.
+- If a fix cannot be explained without such detail, ask the operator before writing it down.
+
 ## Code
 
 - Go, stdlib-leaning. A new dependency needs a reason written in the PR.
