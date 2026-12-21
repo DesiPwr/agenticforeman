@@ -249,6 +249,11 @@ func (d *Desk) handOver(ctx context.Context, machine string, g workerproto.WorkG
 	d.tasks[g.Lease] = tk
 	d.mu.Unlock()
 	defer d.forget(tk)
+	// A take-back between granting the lease and registering tk found no
+	// task to tell, so the lease is looked at once before waiting.
+	if err := d.stillHeld(ctx, g.Lease); err != nil {
+		return workerproto.Result{}, err
+	}
 	tick := time.NewTicker(cmp.Or(d.cfg.Poll, 2*time.Second))
 	defer tick.Stop()
 	for {
