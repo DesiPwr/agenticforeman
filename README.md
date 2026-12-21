@@ -28,6 +28,9 @@ flowchart LR
 - **Parallel builders**, four by default, each in its own git worktree and its own sandbox.
 - **Runs across several repos**, such as a backend and the web app that calls it, in one run.
 - **Respects the machine:** new work waits when CPU or memory runs short, and picks up again by itself.
+- **Watches your plan usage:** set a usage limit and afm starts nothing new past it.
+- **Agents coordinate** through afm's hub: they ask each other and you questions, and you can message
+  any of them while it works.
 
 ### Reviews its own work
 - **Every ticket passes a review gate** against its acceptance criteria and the repo's own checks
@@ -43,11 +46,20 @@ flowchart LR
 - **Guards the base branch:** a red main stops merges into that repo, and afm offers a fix ticket
   that builds first.
 
+### Rules held in code, not prompts
+- **A conductor runs the show.** It is plain code that owns everything that must always hold: who may
+  run, resource caps, sandboxes, merge order and what reaches the tracker. Agents cannot talk it out
+  of a rule.
+- **Each agent works in its own sandbox** and git worktree, with only the tools its role allows.
+
 ### Leaves the decisions to you
 - **afm never merges on its own.** `afm merge` re-checks approval, CI, review findings and build
   order, then merges in the repo's own style once you confirm.
 - **One inbox** for every question an agent has, with afm's options and a place for your answer.
 - **Steer while it runs:** hold, drop, rework or resume a ticket, or send a builder a note.
+- **Pings your team** in Slack or Google Chat when a pull request or a decision waits on a person,
+  and asks the right CODEOWNERS for approval.
+- **A morning report** of every run, and a timeline of each ticket's steps and who did each one.
 
 ### Turns requirements into tickets
 - **Takes in a requirements document** sentence by sentence, so every ticket traces to the clauses it
@@ -60,9 +72,19 @@ flowchart LR
 - **Code host:** GitHub, through your own `gh` login.
 - **Packs** hold one organisation's rules, statuses, agent plugins and stack setup, so afm itself
   stays generic.
+- **Tries your stack first:** `afm stack try` proves a repo's services start under afm before it
+  gets real tickets.
 - **A web UI** for runs, plans, the inbox and intake, served by afm itself.
+- **Several servers on one machine**, such as yours and a team's, each on its own release channel
+  (latest, or one that has proven itself).
 - **Your own logins:** agents run under your Claude Code login, and afm never reads or copies a
   credential.
+
+## Coming next
+
+- **Conductor and workers:** spread the builds over several machines. A worker joins a conductor by
+  link, offering its slots, repos and hours, and builds what it is granted. The commands are in place
+  (`afm worker`); the rest is being built.
 
 ## Quick start
 
