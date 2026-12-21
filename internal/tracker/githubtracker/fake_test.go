@@ -174,6 +174,9 @@ func (f *fakeGitHub) answer(method, p string, q url.Values, body map[string]any)
 	if p == "user" {
 		return map[string]string{"login": f.login}, "GET user", nil
 	}
+	if p == "repos/"+f.repo && method == "GET" {
+		return map[string]string{"full_name": f.repo}, "GET repo", nil
+	}
 	rest, ok := strings.CutPrefix(p, "repos/"+f.repo+"/")
 	if !ok {
 		return nil, "", errNotFound

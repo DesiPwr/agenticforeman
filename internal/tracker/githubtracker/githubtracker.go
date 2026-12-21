@@ -126,6 +126,16 @@ func (t *Tracker) checkTeam(team string) error {
 	return nil
 }
 
+// Ping reads the repository itself: one call, whatever its issues, that
+// proves GitHub answers and shows it the repository. Statuses cannot, as
+// they are the tracker's own settings.
+func (t *Tracker) Ping(ctx context.Context) error {
+	if err := t.api.Call(ctx, "GET", "repos/"+t.cfg.Repo, nil, nil); err != nil {
+		return fmt.Errorf("read repository %s: %w", t.cfg.Repo, err)
+	}
+	return nil
+}
+
 // Statuses lists the open statuses, then done, then the closed ones. A
 // repository holds one team's tickets, its key prefix, so any other team
 // is unknown.

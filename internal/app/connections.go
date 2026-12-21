@@ -112,9 +112,10 @@ func trackerFix(p pack.Pack) string {
 	return "Check the pack's [tracker] settings with afm pack check, and that the tracker answers."
 }
 
-// trackerCheck is how the tracker's connection is checked: by reading its
-// ready tickets, or, for the GitHub issues of a server with no pack, which
-// are each kept project's own, by gh's login, as no one repository holds them.
+// trackerCheck is how the tracker's connection is checked: by one cheap
+// call to it (trackerProbe), or, for the GitHub issues of a server with no
+// pack, which are each kept project's own, by gh's login, as no one
+// repository holds them.
 func trackerCheck(p pack.Pack, pr connProbes) func(ctx context.Context) error {
 	if p.Tracker.Kind == pack.KindGitHub && p.Tracker.Repo == "" {
 		return pr.GitHub
@@ -164,7 +165,16 @@ func (b *backend) probes() connProbes {
 	return pr
 }
 
-// trackerProbe reads the pack's ready tickets, as the New run form does.
+// trackerPinger is a tracker whose statuses are its own settings, not
+// asked of it, so it proves it answers some other cheap way.
+type trackerPinger interface {
+	Ping(ctx context.Context) error
+}
+
+// trackerProbe makes one cheap call to the tracker that proves it answers:
+// its Ping, else the pack's team's statuses. Listing the ready tickets would
+// too, but its time grows with the backlog, so a large one would show a
+// live tracker down.
 func (b *backend) trackerProbe(ctx context.Context, p pack.Pack) error {
 	if b.cfg.Ready == nil {
 		return errors.New("this server opens no tracker")
@@ -173,7 +183,15 @@ func (b *backend) trackerProbe(ctx context.Context, p pack.Pack) error {
 	if err != nil {
 		return fmt.Errorf("open the tracker: %w", err)
 	}
-	if _, err := rl.ListReady(ctx, tracker.Query{Team: p.Tracker.Team, Project: p.Tracker.Project, State: p.Statuses.Ready}); err != nil {
+	switch tr := rl.(type) {
+	case trackerPinger:
+		err = tr.Ping(ctx)
+	case tracker.StatusLister:
+		_, err = tr.Statuses(ctx, p.Tracker.Team)
+	default:
+		return errors.New("the tracker has no cheap call to check its connection with")
+	}
+	if err != nil {
 		return fmt.Errorf("read the tracker: %w", err)
 	}
 	return nil
