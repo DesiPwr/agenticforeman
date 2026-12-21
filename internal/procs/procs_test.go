@@ -97,6 +97,34 @@ func TestStopKillsAProcessThatIgnoresTheSignalToEnd(t *testing.T) {
 	}
 }
 
+// A group already asked to end, as a stopped check's is, may hold only a
+// child its leader left, ended and not yet reaped; Stop still sees it end.
+func TestStopEndsAGroupAlreadyAskedToEnd(t *testing.T) {
+	t.Parallel()
+	for range 50 {
+		dir := t.TempDir()
+		cmd := exec.CommandContext(context.Background(), "sh", "-c", "sleep 300 & echo $! > child; wait")
+		cmd.Dir = dir
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		pgid := cmd.Process.Pid
+		t.Cleanup(func() { _ = syscall.Kill(-pgid, syscall.SIGKILL) })
+		for {
+			if _, err := os.Stat(filepath.Join(dir, "child")); err == nil {
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+		_ = syscall.Kill(-pgid, syscall.SIGTERM)
+		_ = cmd.Wait()
+		if err := Stop(context.Background(), pgid, 5*time.Second); err != nil {
+			t.Fatalf("Stop: %v", err)
+		}
+	}
+}
+
 func TestGroupInDirFindsAGroupWithAMemberInOrBelowItsDirectory(t *testing.T) {
 	t.Parallel()
 	dir, other := t.TempDir(), t.TempDir()
