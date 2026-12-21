@@ -1,21 +1,35 @@
 # AgenticForeman
 
-**A foreman for your coding agents.** Hand afm a backlog of tickets and it plans them, builds them
-in parallel with a crew of Claude Code agents, reviews the work, fixes its own CI failures and opens
-pull requests that are ready for a person to merge.
+**A foreman for your coding agents.** Hand afm a backlog and it builds dozens of tickets at once,
+across as many machines as you give it. It plans the work, runs a crew of coding agents, reviews
+what they build, fixes its own CI failures and opens pull requests ready for a person to merge.
 
 [![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue.svg)](LICENSE)
 
 ```mermaid
 flowchart LR
   T[Tickets<br/>GitHub Issues or Linear] --> P[Plan<br/>architect agent]
-  P --> B[Build in parallel<br/>one worktree each]
+  P --> B[Build in parallel<br/>across many machines]
   B --> R[Review and QA<br/>gate agents]
   R --> PR[Pull request<br/>CI fixed by afm]
   PR --> M[You merge]
 ```
 
 ## What afm does
+
+### Runs a lot of tickets across many machines
+- **One conductor, many workers.** Each Mac or server you add joins the conductor by a link,
+  offering its build slots, its repos and its hours, and builds the tickets it is granted.
+- **You stay in charge of the fleet:** approve a machine with less than it offered, pause or drain
+  it, or remove it and its tickets come back to the queue.
+- **Figures per machine:** how long each ticket's steps took (stack, build, checks, review, pull
+  request) and each machine's speed against the conductor.
+- **Every machine runs at full tilt**, with many builders at once, each in its own git worktree and
+  sandbox.
+
+### Any agent, any model
+- **Agents run through a runtime adapter.** The Claude Code CLI, under your own login, is the first.
+- **Other models and CLIs are coming**, behind the same adapter, so a team can mix them in one run.
 
 ### Plans before it builds
 - **An architect agent reads the tickets and the repo** and decides the build order: which tickets
@@ -25,7 +39,7 @@ flowchart LR
 - **You approve the plan** before a single line is written.
 
 ### Builds many tickets at once
-- **Parallel builders**, four by default, each in its own git worktree and its own sandbox.
+- **Parallel builders** on every machine, each in its own git worktree and its own sandbox.
 - **Runs across several repos**, such as a backend and the web app that calls it, in one run.
 - **Respects the machine:** new work waits when CPU or memory runs short, and picks up again by itself.
 - **Watches your plan usage:** set a usage limit and afm starts nothing new past it.
@@ -79,12 +93,6 @@ flowchart LR
   (latest, or one that has proven itself).
 - **Your own logins:** agents run under your Claude Code login, and afm never reads or copies a
   credential.
-
-## Coming next
-
-- **Conductor and workers:** spread the builds over several machines. A worker joins a conductor by
-  link, offering its slots, repos and hours, and builds what it is granted. The commands are in place
-  (`afm worker`); the rest is being built.
 
 ## Quick start
 
