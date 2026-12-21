@@ -29,6 +29,15 @@ var freshWords = map[string]bool{
 	"predates": true,
 }
 
+// containerWords hold some thing's versions but say nothing of which thing,
+// so the word before one stands for it: "the requirements repo at 9b1e0d4"
+// is about requirements, and "the repo at abc1234" names no subject at all,
+// or any check on any repo would match.
+var containerWords = map[string]bool{
+	"repo": true, "repos": true, "repository": true, "branch": true, "checkout": true, "clone": true, "tree": true,
+	"head": true, "main": true,
+}
+
 // notVersioned are words beside a version that are not what it is of.
 var notVersioned = map[string]bool{
 	"pinned": true, "older": true, "newer": true, "against": true, "whether": true, "comparison": true,
@@ -69,11 +78,14 @@ func versionedSubjects(s string) map[string]bool {
 	ws := rawWords(withoutAsides(s))
 	out := map[string]bool{}
 	add := func(i int) {
+		if i >= 0 && i < len(ws) && containerWords[ws[i]] {
+			i--
+		}
 		if i < 0 || i >= len(ws) {
 			return
 		}
 		w := ws[i]
-		if versionNumber.MatchString(w) || versionNouns[w] || latestWords[w] || notVersioned[w] || gapWords[w] || kindWords[w] {
+		if versionNumber.MatchString(w) || versionNouns[w] || latestWords[w] || containerWords[w] || notVersioned[w] || gapWords[w] || kindWords[w] {
 			return
 		}
 		out[stem(dropExt(w))] = true

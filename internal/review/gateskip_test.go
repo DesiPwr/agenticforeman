@@ -457,6 +457,8 @@ func TestRewordsMatchesTheSameVersionedSubject(t *testing.T) {
 		{"another check", "the full unit selection", false},
 		{"another document's version", "the API spec's latest version could not be read", false},
 		{"a version with no subject", "the latest version could not be read", false},
+		{"another check on a repo's commit", "integration tests against the repo at abc1234", false},
+		{"another repo's latest copy", "the fixtures repo's latest copy was not fetched", false},
 	}
 	t.Run("an allowance naming only a version", func(t *testing.T) {
 		a := Allowance{Item: "the lint under python 3.11", Entry: "lint under python 3.11"}
@@ -501,7 +503,13 @@ func TestAllowanceSkipsTheSameVersionedSubject(t *testing.T) {
 // An item on another check still holds the ticket under a skip about the
 // requirements version.
 func TestAllowanceForAVersionHoldsAnotherCheck(t *testing.T) {
-	item := "the full unit selection"
+	for _, item := range []string{"the full unit selection", "integration tests against the repo at abc1234"} {
+		t.Run(item, func(t *testing.T) { holdsUnderLatestReqs(t, item) })
+	}
+}
+
+func holdsUnderLatestReqs(t *testing.T, item string) {
+	t.Helper()
 	agents := &fakeAgents{t: t, reviews: []string{notRunReply(item)}}
 	var events []Recorded
 	g := skipGate(t, agents, nil, []string{"make test"}, &events)
