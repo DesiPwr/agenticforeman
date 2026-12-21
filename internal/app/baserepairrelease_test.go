@@ -48,29 +48,35 @@ func TestAFixTakenOverByHandNoLongerHoldsTheRepo(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			f := newRepairFixture(t, fixReply)
-			ctx := context.Background()
-			fixRun := f.approvedFix(t)
-			tt.fix.RunID, tt.fix.Key = fixRun, "BILL-1"
-			if err := f.st.SaveTicket(ctx, tt.fix); err != nil {
-				t.Fatal(err)
-			}
-			f.b.repairBases(ctx)
-			why, err := repairGate{st: f.st, runID: f.run.ID}.FixFirst(ctx, "DEV-29")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if held := why != ""; held != tt.holds {
-				t.Errorf("DEV-29's wait = %q; want held %v", why, tt.holds)
-			}
-			want := "o/r: main is red since DEV-28 #8 as mh8, fix: BILL-1"
-			if !tt.holds {
-				want += ", taken over: a person is fixing it by hand"
-			}
-			if got := f.repairLines(t); !slices.Equal(got, []string{want}) {
-				t.Errorf("epic page repairs = %q, want %q", got, want)
-			}
+			checkFixHolds(t, tt.fix, tt.holds)
 		})
+	}
+}
+
+// checkFixHolds saves the fix BILL-1 as fix in its run and checks whether
+// it holds DEV-29 behind it, and what the epic page's line says.
+func checkFixHolds(t *testing.T, fix store.Ticket, holds bool) {
+	t.Helper()
+	f := newRepairFixture(t, fixReply)
+	ctx := context.Background()
+	fix.RunID, fix.Key = f.approvedFix(t), "BILL-1"
+	if err := f.st.SaveTicket(ctx, fix); err != nil {
+		t.Fatal(err)
+	}
+	f.b.repairBases(ctx)
+	why, err := repairGate{st: f.st, runID: f.run.ID}.FixFirst(ctx, "DEV-29")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if held := why != ""; held != holds {
+		t.Errorf("DEV-29's wait = %q; want held %v", why, holds)
+	}
+	want := "o/r: main is red since DEV-28 #8 as mh8, fix: BILL-1"
+	if !holds {
+		want += ", taken over: a person is fixing it by hand"
+	}
+	if got := f.repairLines(t); !slices.Equal(got, []string{want}) {
+		t.Errorf("epic page repairs = %q, want %q", got, want)
 	}
 }
 
