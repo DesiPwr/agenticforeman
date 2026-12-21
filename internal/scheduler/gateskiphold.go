@@ -25,11 +25,24 @@ import (
 // the ticket's key follows it.
 const GateSkipQuestion = "The review gate could not run these checks for "
 
-// The options of the gate skip item, the first recommended.
+// The options of the gate skip item, the first recommended. A later round
+// matches an item by its words, so the skip says which items it covers
+// rather than promising every wording.
 const (
-	GateSkipOptionSkip = "Skip them for this ticket: its later review rounds leave them out, however the gate words them"
+	GateSkipOptionSkip = "Skip them for this ticket: its later review rounds leave out an item that shares most of these words, " +
+		"names the same check, or asks after the latest version of the same thing; an item on any other check still holds it"
 	gateSkipOptionHold = "Keep it held: I will see to these checks"
 )
+
+// gateSkipOptionSkipBefore is the skip as items filed before it said what
+// it covers worded it; their answers still allow their items.
+const gateSkipOptionSkipBefore = "Skip them for this ticket: its later review rounds leave them out, however the gate words them"
+
+// skipChosen reports whether d was answered with the skip, in either wording.
+func skipChosen(d store.PersonDecision) bool {
+	o := d.Options[d.Answer-1]
+	return o == GateSkipOptionSkip || o == gateSkipOptionSkipBefore
+}
 
 // gateSkipEntry sits between an item and its suggested entry on each line
 // of the question; an entry is made of words, so holds no quote.
@@ -72,7 +85,7 @@ func gateSkipQuestion(key string, ss []review.SkipSuggestion) string {
 	for _, s := range ss {
 		fmt.Fprintf(&b, "- %s%s%s\"\n", s.Item, gateSkipEntry, s.Entry)
 	}
-	fmt.Fprintf(&b, "May %s's later review rounds skip them, even worded differently?", key)
+	fmt.Fprintf(&b, "May %s's later review rounds skip them, and items on the same checks worded differently?", key)
 	return b.String()
 }
 
@@ -101,7 +114,7 @@ func gateSkipItems(d store.PersonDecision) []review.SkipSuggestion {
 func gateAllowances(ds []store.PersonDecision) []review.Allowance {
 	var out []review.Allowance
 	for _, d := range ds {
-		if !gateSkipDecision(d) || d.State != store.PersonDecisionAnswered || d.Options[d.Answer-1] != GateSkipOptionSkip {
+		if !gateSkipDecision(d) || d.State != store.PersonDecisionAnswered || !skipChosen(d) {
 			continue
 		}
 		for _, s := range gateSkipItems(d) {
@@ -152,7 +165,7 @@ func (s *Scheduler) holdOnGateSkip(ctx context.Context, st *stalled) bool {
 	s.stallEvent(ctx, key, EventStallHeld, b)
 	s.save(ctx, store.Ticket{Key: key, State: StateHeld, Waits: decision.Waits(d), Branch: st.sb.Branch, PR: st.pr, Attempts: st.attempt})
 	s.comment(ctx, key, fmt.Sprintf("afm is holding this ticket: %s. Answering %q builds it again, and its later review rounds "+
-		"skip them however the gate words them.\n\nWork is kept: %s.", why, GateSkipOptionSkip, st.kept))
+		"skip items on the same checks, even worded differently; an item on another check holds it again.\n\nWork is kept: %s.", why, GateSkipOptionSkip, st.kept))
 	s.log.Warn("held on checks the review gate could not run", "ticket", key, "decision", d.ID)
 	return true
 }
@@ -163,7 +176,7 @@ func (s *Scheduler) holdOnGateSkip(ctx context.Context, st *stalled) bool {
 // leaves it for a person. A resume that fails is tried again next poll.
 func (s *Scheduler) applyGateSkip(ctx context.Context, d store.PersonDecision) {
 	a := &applying{d: d, tell: map[string][]string{}, changed: map[string][]string{}}
-	skip := d.Options[d.Answer-1] == GateSkipOptionSkip
+	skip := skipChosen(d)
 	for _, key := range d.Hold {
 		if !skip {
 			detail := "It stays held until a person resumes it, the review gate not having run those checks."
@@ -178,7 +191,7 @@ func (s *Scheduler) applyGateSkip(ctx context.Context, d store.PersonDecision) {
 			s.log.Warn("resume a ticket held on checks the review gate could not run; the next poll tries again", "ticket", key, "decision", d.ID, "err", err)
 			return
 		}
-		detail := "Builds again; its later review rounds skip the checks the gate could not run, however it words them."
+		detail := "Builds again; its later review rounds skip items on the checks the gate could not run, even worded differently, and hold on any other."
 		s.applyStep(ctx, a, key, StepResumed, detail)
 		a.changed[key] = append(a.changed[key], detail)
 	}

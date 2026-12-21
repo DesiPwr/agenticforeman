@@ -429,3 +429,97 @@ func TestRewordsMatchesTheSameGapWorded(t *testing.T) {
 		})
 	}
 }
+
+// A gate could not confirm a requirements document's latest version, its
+// pinned copy of the requirements repo being older, and worded that
+// differently in each of three rounds.
+const (
+	latestReqsRound1 = "the requirements repo's latest requirements version could not be read, so checked-against was compared only to the pinned 4c7e2a1"
+	latestReqsRound2 = "comparison against requirements v0.23: the requirements repo at 9b1e0d4 predates it"
+	latestReqsRound3 = "whether requirements v0.22 or v0.23 is the latest (the pinned requirements repo copy is older)"
+)
+
+func latestReqsAllowance() Allowance {
+	return Allowance{Decision: 41, Item: latestReqsRound1, Entry: suggestEntry(latestReqsRound1)}
+}
+
+// Items naming the same document's latest version match an allowance for
+// it however differently they are worded; an item on another check does
+// not.
+func TestRewordsMatchesTheSameVersionedSubject(t *testing.T) {
+	tests := []struct {
+		name, item string
+		want       bool
+	}{
+		{"round 2", latestReqsRound2, true},
+		{"round 3", latestReqsRound3, true},
+		{"the requirements repo's latest copy", "the requirements repo's latest copy was not fetched", true},
+		{"another check", "the full unit selection", false},
+		{"another document's version", "the API spec's latest version could not be read", false},
+		{"a version with no subject", "the latest version could not be read", false},
+		{"another check on a repo's commit", "integration tests against the repo at abc1234", false},
+		{"another repo's latest copy", "the fixtures repo's latest copy was not fetched", false},
+	}
+	t.Run("an allowance naming only a version", func(t *testing.T) {
+		a := Allowance{Item: "the lint under python 3.11", Entry: "lint under python 3.11"}
+		if rewords("the tests under python 3.12", a) {
+			t.Errorf("a check under another python version matches")
+		}
+	})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := rewords(tt.item, latestReqsAllowance()); got != tt.want {
+				t.Errorf("rewords(%q, round 1) = %v, want %v", tt.item, got, tt.want)
+			}
+		})
+	}
+}
+
+// A later round that cannot confirm the requirements version, worded
+// another way, passes under the earlier skip and records its decision.
+func TestAllowanceSkipsTheSameVersionedSubject(t *testing.T) {
+	for _, item := range []string{latestReqsRound2, latestReqsRound3} {
+		t.Run(item, func(t *testing.T) {
+			agents := &fakeAgents{t: t, reviews: []string{notRunReply(item)}}
+			var events []Recorded
+			g := skipGate(t, agents, nil, []string{"make test"}, &events)
+			input := in(t)
+			input.Allowed = []Allowance{latestReqsAllowance()}
+			out, err := g.Run(t.Context(), input)
+			if err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			if !out.Passed || out.Incomplete != "" || len(out.Suggested) != 0 {
+				t.Fatalf("outcome = %+v, want a pass with nothing to ask", out)
+			}
+			want := []AllowedSkip{{Item: item, Decision: 41, Earlier: latestReqsRound1}}
+			if len(events) != 1 || !slices.Equal(events[0].Allowed, want) {
+				t.Errorf("recorded = %+v, want allowed %+v", events, want)
+			}
+		})
+	}
+}
+
+// An item on another check still holds the ticket under a skip about the
+// requirements version.
+func TestAllowanceForAVersionHoldsAnotherCheck(t *testing.T) {
+	for _, item := range []string{"the full unit selection", "integration tests against the repo at abc1234"} {
+		t.Run(item, func(t *testing.T) { holdsUnderLatestReqs(t, item) })
+	}
+}
+
+func holdsUnderLatestReqs(t *testing.T, item string) {
+	t.Helper()
+	agents := &fakeAgents{t: t, reviews: []string{notRunReply(item)}}
+	var events []Recorded
+	g := skipGate(t, agents, nil, []string{"make test"}, &events)
+	input := in(t)
+	input.Allowed = []Allowance{latestReqsAllowance()}
+	out, err := g.Run(t.Context(), input)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if out.Passed || out.Incomplete != item || len(out.Suggested) != 1 || len(events) != 1 || len(events[0].Allowed) != 0 {
+		t.Fatalf("outcome = %+v, recorded %+v; want it held on %q", out, events, item)
+	}
+}
