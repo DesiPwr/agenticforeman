@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>afm run board</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F4F5F7}
+a{color:#3730A3}a:hover{color:#1E1B4B}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #F4F5F7; color: #111827; font-family: Inter, system-ui, sans-serif; font-size: 14px;">
+
+  <header style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 12px 24px; background: #0F172A; color: #F8FAFC;">
+    <div style="display: flex; align-items: center; gap: 10px;">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#A5B4FC" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><path d="M14 17.5h7M17.5 14v7"></path></svg>
+      <span style="font-weight: 700; font-size: 17px; letter-spacing: -0.01em;">afm</span>
+      <span style="font-size: 12px; color: #CBD5E1; font-family: 'JetBrains Mono', monospace;">v0.1.21</span>
+    </div>
+    <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: #CBD5E1;">Server
+      <select style="background: #1E293B; color: #F8FAFC; border: 1px solid #334155; border-radius: 8px; padding: 7px 10px; font: inherit;">
+        <option>Acme · 127.0.0.1:7766</option>
+        <option>Personal · 127.0.0.1:7765</option>
+      </select>
+    </label>
+    <label style="flex: 1 1 260px; display: flex; align-items: center; gap: 8px; background: #1E293B; border: 1px solid #334155; border-radius: 8px; padding: 0 12px; max-width: 420px;">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+      <span style="position: absolute; left: -9999px;">Search tickets</span>
+      <input placeholder="Search a ticket, PR or run" style="flex: 1; background: transparent; border: 0; color: #F8FAFC; padding: 9px 0; font: inherit; outline: none;">
+    </label>
+    <div style="margin-left: auto; display: flex; align-items: center; gap: 12px;">
+      <div style="display: flex; flex-direction: column; gap: 4px; min-width: 190px;">
+        <div style="display: flex; justify-content: space-between; font-size: 12px; color: #CBD5E1;"><span>Plan usage, this week</span><span style="color: #F8FAFC; font-weight: 600;">78%</span></div>
+        <div style="height: 6px; background: #334155; border-radius: 4px; overflow: hidden;"><div style="width: 78%; height: 100%; background: #FBBF24;"></div></div>
+        <div style="font-size: 11px; color: #CBD5E1;">Resets Sun 8:00 am · afm stops new work at 93%</div>
+      </div>
+      <a href="#inbox" aria-label="Inbox, 1 item" style="position: relative; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 10px; background: #1E293B; color: #F8FAFC;">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"></path><path d="M5.5 5h13l3.5 7v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"></path></svg>
+        <span style="position: absolute; top: 6px; right: 6px; min-width: 16px; height: 16px; border-radius: 8px; background: #F97316; color: #111827; font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center;">1</span>
+      </a>
+      <div style="width: 36px; height: 36px; border-radius: 50%; background: #4338CA; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 13px;" aria-label="Signed in as Sam">SA</div>
+    </div>
+  </header>
+
+  <div style="display: flex; flex-wrap: wrap; align-items: flex-start;">
+    <nav aria-label="Main" style="flex: 1 1 200px; max-width: 232px; padding: 20px 12px; display: flex; flex-direction: column; gap: 2px;">
+      <sc-for list="{{nav}}" as="n" hint-placeholder-count="8">
+        <a href="{{n.href}}" style="{{n.style}}">
+          <span>{{n.label}}</span>
+          <sc-if value="{{n.badge}}" hint-placeholder-val="{{ false }}"><span style="font-size: 11px; font-weight: 600; background: #FFEDD5; color: #9A3412; border-radius: 10px; padding: 1px 8px;">{{n.badge}}</span></sc-if>
+        </a>
+      </sc-for>
+      <div style="margin-top: 20px; padding: 12px; border-radius: 10px; background: #FFFFFF; border: 1px solid #E5E7EB; font-size: 12px; color: #4B5563; display: flex; flex-direction: column; gap: 6px;">
+        <span style="font-weight: 600; color: #111827;">This server</span>
+        <span>Pack: acme-pack</span>
+        <span>Tracker: Jira · team T</span>
+        <span>GitHub: sam-acme</span>
+      </div>
+    </nav>
+
+    <main style="flex: 999 1 640px; min-width: 0; padding: 24px 28px 48px; display: flex; flex-direction: column; gap: 20px; max-width: 1180px;">
+
+      <section aria-label="Runs" style="display: flex; gap: 10px; overflow-x: auto; padding-bottom: 2px;">
+        <sc-for list="{{runs}}" as="r" hint-placeholder-count="3">
+          <button type="button" onClick="{{r.pick}}" style="{{r.style}}">
+            <span style="display: flex; justify-content: space-between; gap: 12px; align-items: center;"><span style="font-weight: 600;">Run {{r.id}}</span><span style="{{r.badgeStyle}}">{{r.state}}</span></span>
+            <span style="font-size: 12px; color: #4B5563; text-align: left;">{{r.project}}</span>
+            <span style="font-size: 12px; color: #4B5563; text-align: left;">{{r.summary}}</span>
+          </button>
+        </sc-for>
+        <button type="button" style="flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 12px 18px; border-radius: 12px; border: 1px dashed #9CA3AF; background: transparent; color: #374151; font: inherit; font-weight: 600; cursor: pointer; min-height: 44px;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>New run
+        </button>
+      </section>
+
+      <section style="background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 14px; padding: 20px 24px; display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between;">
+        <div style="display: flex; flex-direction: column; gap: 6px;">
+          <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <h1 style="margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.01em;">Run #3 · T-40 Billing</h1>
+            <span style="font-size: 12px; font-weight: 600; color: #166534; background: #DCFCE7; border-radius: 999px; padding: 3px 10px;">Finished</span>
+          </div>
+          <div style="font-size: 13px; color: #4B5563;">acme-api · base main · started by sam 27 Nov 22:35 · afm v0.1.20</div>
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <a href="#report" style="display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 9px; border: 1px solid #D1D5DB; background: #FFFFFF; color: #111827; text-decoration: none; font-weight: 600;">Morning report</a>
+          <a href="#plan" style="display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 9px; border: 1px solid #D1D5DB; background: #FFFFFF; color: #111827; text-decoration: none; font-weight: 600;">Plan</a>
+          <button type="button" disabled style="min-height: 40px; padding: 0 14px; border-radius: 9px; border: 1px solid #E5E7EB; background: #F9FAFB; color: #6B7280; font: inherit; font-weight: 600;">Stop run</button>
+        </div>
+      </section>
+
+      <section aria-label="Run totals" style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px;">
+        <sc-for list="{{tiles}}" as="t" hint-placeholder-count="5">
+          <div style="background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; min-width: 0;">
+            <span style="font-size: 12px; color: #4B5563;">{{t.label}}</span>
+            <span style="font-size: 24px; font-weight: 700; letter-spacing: -0.02em;">{{t.value}}</span>
+            <span style="font-size: 12px; color: #4B5563;">{{t.note}}</span>
+          </div>
+        </sc-for>
+      </section>
+
+      <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start;">
+        <section style="flex: 999 1 560px; min-width: 0; background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 14px; overflow: hidden;">
+          <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid #E5E7EB;">
+            <h2 style="margin: 0; font-size: 15px; font-weight: 600;">Tickets</h2>
+            <div role="group" aria-label="Filter tickets" style="display: flex; gap: 6px; flex-wrap: wrap;">
+              <sc-for list="{{filters}}" as="f" hint-placeholder-count="4">
+                <button type="button" onClick="{{f.pick}}" style="{{f.style}}">{{f.label}}</button>
+              </sc-for>
+            </div>
+          </div>
+          <div style="overflow-x: auto;">
+            <table style="width: 100%; border-collapse: collapse; min-width: 760px;">
+              <thead>
+                <tr style="text-align: left; font-size: 12px; color: #4B5563; background: #F9FAFB;">
+                  <th style="padding: 10px 18px; font-weight: 600;">Ticket</th>
+                  <th style="padding: 10px 12px; font-weight: 600;">State</th>
+                  <th style="padding: 10px 12px; font-weight: 600;">Pull request</th>
+                  <th style="padding: 10px 12px; font-weight: 600;">To PR</th>
+                  <th style="padding: 10px 12px; font-weight: 600;">CI rounds</th>
+                  <th style="padding: 10px 12px; font-weight: 600;">Cost</th>
+                  <th style="padding: 10px 18px; font-weight: 600;">Peak memory</th>
+                </tr>
+              </thead>
+              <tbody>
+                <sc-for list="{{rows}}" as="t" hint-placeholder-count="2">
+                  <tr style="border-top: 1px solid #F1F2F4;">
+                    <td style="padding: 14px 18px; max-width: 420px;">
+                      <a href="ticket.dc.html" style="font-family: 'JetBrains Mono', monospace; font-weight: 500; font-size: 13px;">{{t.key}}</a>
+                      <div style="margin-top: 3px; color: #111827; line-height: 1.4;">{{t.title}}</div>
+                    </td>
+                    <td style="padding: 14px 12px;"><span style="{{t.stateStyle}}">{{t.state}}</span></td>
+                    <td style="padding: 14px 12px; font-family: 'JetBrains Mono', monospace; font-size: 13px;"><a href="#pr">{{t.pr}}</a></td>
+                    <td style="padding: 14px 12px;">{{t.toPr}}</td>
+                    <td style="padding: 14px 12px;">{{t.rounds}}</td>
+                    <td style="padding: 14px 12px;">{{t.cost}}</td>
+                    <td style="padding: 14px 18px;">{{t.mem}}</td>
+                  </tr>
+                </sc-for>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <aside aria-label="Live activity" style="flex: 1 1 300px; max-width: 360px; min-width: 0; background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px;">
+          <div style="display: flex; align-items: center; justify-content: space-between;">
+            <h2 style="margin: 0; font-size: 15px; font-weight: 600;">Activity</h2>
+            <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #166534;"><span style="width: 8px; height: 8px; border-radius: 50%; background: #16A34A;"></span>Live</span>
+          </div>
+          <ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px;">
+            <sc-for list="{{events}}" as="e" hint-placeholder-count="7">
+              <li style="display: flex; gap: 10px;">
+                <span style="flex: 0 0 44px; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #4B5563; padding-top: 1px;">{{e.time}}</span>
+                <span style="flex: 0 0 8px; height: 8px; margin-top: 5px; border-radius: 50%; background: {{e.dot}};"></span>
+                <span style="font-size: 13px; line-height: 1.45; color: #1F2937;"><span style="font-family: 'JetBrains Mono', monospace; font-weight: 500;">{{e.key}}</span> {{e.text}}</span>
+              </li>
+            </sc-for>
+          </ol>
+        </aside>
+      </div>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1180}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { run: 3, filter: 'All' }; }
+  renderVals() {
+    const navItems = [
+      { label: 'Runs', href: '#runs', active: true },
+      { label: 'Inbox', href: '#inbox', badge: '1' },
+      { label: 'Plans', href: '#plans' },
+      { label: 'Resources', href: '#resources' },
+      { label: 'Projects', href: '#projects' },
+      { label: 'Reports', href: '#reports' },
+      { label: 'Decisions', href: '#decisions' },
+      { label: 'Logs', href: '#logs' }
+    ];
+    const nav = navItems.map((n) => ({ ...n, badge: n.badge || '', style: 'display: flex; align-items: center; justify-content: space-between; min-height: 40px; padding: 0 12px; border-radius: 9px; text-decoration: none; font-weight: ' + (n.active ? '600' : '500') + '; color: ' + (n.active ? '#1E1B4B' : '#374151') + '; background: ' + (n.active ? '#E0E7FF' : 'transparent') + ';' }));
+    const badge = { Finished: 'color: #166534; background: #DCFCE7;', Running: 'color: #1E40AF; background: #DBEAFE;' };
+    const runList = [
+      { id: 3, state: 'Finished', project: 'T-40 Billing', summary: '2 of 2 merged · 1h 43m' },
+      { id: 2, state: 'Finished', project: 'T-40 Billing', summary: 'Plan replaced before approval' },
+      { id: 1, state: 'Finished', project: 'T-40 Billing', summary: 'Plan replaced before approval' }
+    ];
+    const runs = runList.map((r) => ({ ...r, pick: () => this.setState({ run: r.id }), badgeStyle: 'font-size: 11px; font-weight: 600; border-radius: 999px; padding: 2px 8px; ' + badge[r.state], style: 'flex: 0 0 240px; display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 12px; background: #FFFFFF; font: inherit; color: #111827; cursor: pointer; border: ' + (this.state.run === r.id ? '2px solid #4338CA' : '1px solid #E5E7EB') + ';' }));
+    const tiles = [
+      { label: 'Tickets', value: '2 merged', note: 'of 2 planned' },
+      { label: 'Median time to PR', value: '10 min', note: '8 and 12 minutes' },
+      { label: 'CI fix rounds', value: '3', note: '2 reruns judged flaky' },
+      { label: 'Cost, API prices', value: '$39.08', note: 'architect $0.52' },
+      { label: 'Plan to last merge', value: '1h 43m', note: 'most of it CI time' }
+    ];
+    const st = {
+      Merged: 'color: #166534; background: #DCFCE7;', Building: 'color: #1E40AF; background: #DBEAFE;', Review: 'color: #6B21A8; background: #F3E8FF;', Stalled: 'color: #9A3412; background: #FFEDD5;'
+    };
+    const all = [
+      { key: 'T-12', title: 'fix(billing): a refunded invoice keeps its original tax line', state: 'Merged', pr: '#214', toPr: '12 min', rounds: '2', cost: '$25.41', mem: '1.6 GB' },
+      { key: 'T-14', title: 'fix(billing): the CSV export shows the date an unpaid invoice was first sent', state: 'Merged', pr: '#215', toPr: '8 min', rounds: '1', cost: '$13.15', mem: '1.5 GB' }
+    ];
+    const f = this.state.filter;
+    const rows = all.filter((t) => f === 'All' || t.state === f).map((t) => ({ ...t, stateStyle: 'display: inline-block; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 3px 10px; ' + st[t.state] }));
+    const filters = ['All', 'Building', 'Review', 'Merged'].map((label) => ({ label, pick: () => this.setState({ filter: label }), style: 'min-height: 32px; padding: 0 12px; border-radius: 8px; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; border: 1px solid ' + (f === label ? '#4338CA' : '#E5E7EB') + '; background: ' + (f === label ? '#EEF2FF' : '#FFFFFF') + '; color: ' + (f === label ? '#312E81' : '#374151') + ';' }));
+    const events = [
+      { time: '00:18', key: 'T-12', text: 'merged as 4f2c9e1 by sam · moved to Ready for QA', dot: '#16A34A' },
+      { time: '00:17', key: 'T-12', text: 'CI passed on e05d71b', dot: '#16A34A' },
+      { time: '23:59', key: 'T-14', text: 'merged as b81d0a3 · moved to Ready for QA', dot: '#16A34A' },
+      { time: '23:45', key: 'T-12', text: 'Integration Tests failed again · fix round 2 of 2', dot: '#EA580C' },
+      { time: '23:18', key: 'T-14', text: 'requirements review blocked · fix round 1', dot: '#EA580C' },
+      { time: '23:09', key: 'T-12', text: 'requirements review blocked · fix round 1', dot: '#EA580C' },
+      { time: '22:47', key: 'T-12', text: 'pull request #214 opened after 12 minutes', dot: '#4338CA' }
+    ];
+    return { nav, runs, tiles, rows, filters, events };
+  }
+}
+</script>
+</body>
+</html>

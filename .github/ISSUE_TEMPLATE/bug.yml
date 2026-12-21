@@ -1,0 +1,34 @@
+name: Bug report
+description: Something afm does wrong
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce it
+      placeholder: "1. afm serve\n2. afm run ...\n3. ..."
+  - type: input
+    id: version
+    attributes:
+      label: afm version
+      description: The output of `afm version`.
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      placeholder: macOS 15 on Apple silicon, Ubuntu 24.04, ...
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant output from `afm serve`. Remove tokens and private repo contents first.
+      render: text

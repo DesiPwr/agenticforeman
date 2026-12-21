@@ -1,0 +1,116 @@
+#!/usr/bin/env node
+// A stand-in for the Claude Code CLI, first on afm serve's PATH in the
+// end-to-end suite. It answers the architect's planning questions the way
+// internal/claudecli's fake does in the Go tests: stream-json on stdout, the
+// reply in the result line. Every call is appended to $AFM_E2E_CALLS, so a
+// failing flow can show what afm asked.
+// CommonJS, as a file with no extension is to node.
+const { appendFileSync, existsSync, readFileSync } = require("node:fs");
+const { join } = require("node:path");
+
+const args = process.argv.slice(2);
+
+function record(prompt) {
+  const file = process.env.AFM_E2E_CALLS;
+  if (file) appendFileSync(file, JSON.stringify({ bin: "claude", args, prompt: prompt.slice(0, 300) }) + "\n");
+}
+
+// The prompt comes on stdin; a call with none (auth, /usage) reads nothing.
+function stdin() {
+  try {
+    return readFileSync(0, "utf8");
+  } catch {
+    return "";
+  }
+}
+
+// reply is the architect's answer to prompt. The repo has no shared
+// surfaces, so a ticket is classified by its size alone; any other turn,
+// such as a builder's, ends saying it did nothing.
+// A ticket's question is asked first: its prompt carries the repo's
+// surfaces question too, as context, and answering that instead had the
+// architect hold every ticket for a person.
+function reply(prompt) {
+  const foundation = foundationReply(question(prompt));
+  if (foundation) return foundation;
+  if (/How does \S+ relate to each shared surface/.test(prompt)) {
+    return JSON.stringify({ choices: { size: "S" }, reason: "e2e fake: a small ticket." });
+  }
+  if (prompt.includes("Which shared surfaces does this repo have")) {
+    return JSON.stringify({ surfaces: [], reason: "e2e fake: the repo has no shared surfaces." });
+  }
+  return "e2e fake: nothing to do.";
+}
+
+// question is the one question a turn asks, between its Question and
+// Reply headings; the rest of the prompt is context, such as earlier
+// decisions, which may quote other questions.
+function question(prompt) {
+  const [, after = ""] = prompt.split("\n# Question\n");
+  return after.split("\n# Reply\n")[0];
+}
+
+// foundationReply answers the turns of the foundation flow: its
+// "Worker machine" tickets each design the same machine record, so they
+// chain, and the architect proposes a foundation for them. "" for any
+// other turn.
+function foundationReply(q) {
+  if (q.startsWith("Which foundation ticket")) {
+    return JSON.stringify({
+      title: "Worker machines: the machine record as a fixed contract",
+      criteria: ["type Machine and its stored record exist, with tests"],
+      builds_on: "Builds on {foundation}, which lands the machine record, and only adds to it.",
+      reason: "e2e fake: every worker machine ticket designs the machine record.",
+    });
+  }
+  if (q.startsWith("Which shared surfaces") && q.includes("Worker machine")) {
+    return JSON.stringify({
+      surfaces: [{ name: "workers.machine", paths: ["worker/**"], symbols: ["type Machine"], design: true }],
+      reason: "e2e fake: the worker machine tickets design the machine record.",
+    });
+  }
+  if (/^How does \S+ relate/.test(q) && q.includes("- workers.machine:")) {
+    return JSON.stringify({
+      choices: { "surface:workers.machine": "produces", size: "S" },
+      files: { "surface:workers.machine": ["worker/machine.go"] },
+      reason: "e2e fake: it designs the machine record.",
+    });
+  }
+  return "";
+}
+
+if (args[0] === "auth") {
+  record("");
+  console.log("Logged in (e2e fake)");
+  process.exit(0);
+}
+// claude mcp get <server> says whether the operator's MCP server connects.
+// A file mcp-down-<server> in HOME takes it down, so the Setup and Needs
+// you flows can watch it go down and come back.
+if (args[0] === "mcp" && args[1] === "get") {
+  record("");
+  const server = args[2] ?? "";
+  const down = existsSync(join(process.env.HOME ?? "", `mcp-down-${server}`));
+  console.log(`${server}:\n  Scope: User config\n  Status: ${down ? "✗ Failed to connect" : "✓ Connected"}\n  Type: stdio`);
+  process.exit(0);
+}
+if (args.includes("--version")) {
+  record("");
+  console.log("2.1.284 (Claude Code)");
+  process.exit(0);
+}
+if (args[0] === "-p" && args[1] === "/usage") {
+  record("");
+  console.log("Current week (all models): 12% used · resets Jan 1 at 8am");
+  process.exit(0);
+}
+
+const prompt = stdin();
+record(prompt);
+const session = `e2e-${process.pid}`;
+for (const line of [
+  { type: "system", subtype: "init", session_id: session },
+  { type: "result", is_error: false, result: reply(prompt), session_id: session },
+]) {
+  console.log(JSON.stringify(line));
+}

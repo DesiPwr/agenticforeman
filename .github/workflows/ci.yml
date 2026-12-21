@@ -1,0 +1,76 @@
+name: ci
+
+# Pull requests and main only: a push to a branch with no pull request yet runs
+# nothing, and a newer push to a pull request cancels the run it replaces. A
+# release tag runs nothing either: it points at a commit on main, and afm
+# self-update checks CI by commit, so main's run on that commit covers the tag.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+# Jobs run on GitHub-hosted runners, never self-hosted ones: on a public repo anyone's pull
+# request runs here, so it must not reach a maintainer's machine.
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.12.2
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      # Race tests with atomic coverage; fails under 80% total coverage.
+      # No Node here: the Go tests and build must pass without the web app.
+      - run: make test
+      - run: make build
+
+  # The whole-epic flow (make test-epic), on pull requests and every push
+  # to main: afm self-update installs a tag only once every CI run on its
+  # commit passed, so a release that would stall a large multi-repo epic
+  # never ships. Pull requests run it too, so a change that breaks it is
+  # caught before merge: when pull requests skipped it, one change broke
+  # it unseen.
+  epic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: make test-epic
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: web/.nvmrc
+      # Lint, type check and Vitest; any failure fails the job.
+      - run: make web-check
+      - run: make web
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      # The built app is embedded and served.
+      - run: go test -race ./internal/webui/ ./internal/api/
+      - run: make build

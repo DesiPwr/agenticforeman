@@ -1,0 +1,23 @@
+#!/usr/bin/env node
+// A stand-in for Docker, first on a joining worker's PATH in the end-to-end
+// suite: afm worker join reads how much memory Docker may use
+// from docker info, and a machine whose Docker is down cannot join. It
+// answers 16 GiB, or fails as a stopped Docker does when a file named
+// docker-down is in HOME. Every call is appended to $AFM_E2E_CALLS.
+// CommonJS, as a file with no extension is to node.
+const { appendFileSync, existsSync } = require("node:fs");
+const { join } = require("node:path");
+
+const args = process.argv.slice(2);
+const file = process.env.AFM_E2E_CALLS;
+if (file) appendFileSync(file, JSON.stringify({ bin: "docker", args }) + "\n");
+
+if (args[0] !== "info") {
+  console.error(`docker ${args.join(" ")}: not faked by the e2e suite`);
+  process.exit(1);
+}
+if (existsSync(join(process.env.HOME ?? "", "docker-down"))) {
+  console.error("Cannot connect to the Docker daemon. Is the docker daemon running?");
+  process.exit(1);
+}
+console.log(String(16 * 1024 ** 3));

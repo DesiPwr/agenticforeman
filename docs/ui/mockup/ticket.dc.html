@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>afm ticket T-12</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F4F5F7}
+a{color:#3730A3}a:hover{color:#1E1B4B}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #F4F5F7; color: #111827; font-family: Inter, system-ui, sans-serif; font-size: 14px;">
+
+  <header style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 12px 24px; background: #0F172A; color: #F8FAFC;">
+    <a href="run-board.dc.html" style="display: flex; align-items: center; gap: 10px; color: #F8FAFC; text-decoration: none; min-height: 44px;">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#A5B4FC" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><path d="M14 17.5h7M17.5 14v7"></path></svg>
+      <span style="font-weight: 700; font-size: 17px;">afm</span>
+    </a>
+    <nav aria-label="Breadcrumb" style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: #CBD5E1;">
+      <a href="run-board.dc.html" style="color: #CBD5E1;">Acme</a><span aria-hidden="true">/</span>
+      <a href="run-board.dc.html" style="color: #CBD5E1;">Run #3</a><span aria-hidden="true">/</span>
+      <span style="color: #F8FAFC; font-family: 'JetBrains Mono', monospace;">T-12</span>
+    </nav>
+    <span style="margin-left: auto; font-size: 12px; color: #CBD5E1;">Plan usage 78% · resets Sun 8:00 am</span>
+  </header>
+
+  <main style="max-width: 1240px; margin: 0 auto; padding: 24px 28px 56px; display: flex; flex-direction: column; gap: 20px;">
+
+    <section style="background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 14px; padding: 22px 24px; display: flex; flex-direction: column; gap: 14px;">
+      <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
+        <span style="font-family: 'JetBrains Mono', monospace; font-weight: 500; color: #3730A3;">T-12</span>
+        <span style="font-size: 12px; font-weight: 600; color: #166534; background: #DCFCE7; border-radius: 999px; padding: 3px 10px;">Merged</span>
+        <span style="font-size: 12px; font-weight: 600; color: #1E3A8A; background: #DBEAFE; border-radius: 999px; padding: 3px 10px;">Jira: Ready for QA</span>
+      </div>
+      <h1 style="margin: 0; font-size: 22px; line-height: 1.3; font-weight: 700; letter-spacing: -0.01em; max-width: 900px;">fix(billing): a refunded invoice keeps its original tax line</h1>
+      <div style="display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; color: #4B5563;">
+        <span>Pull request <a href="#pr" style="font-family: 'JetBrains Mono', monospace;">#214</a></span>
+        <span>Branch <span style="font-family: 'JetBrains Mono', monospace; color: #111827;">fix/T-12-a-refunded-invoice-keeps-its-original-tax-line</span></span>
+        <span>Merged as <span style="font-family: 'JetBrains Mono', monospace; color: #111827;">4f2c9e1</span> by sam</span>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+        <a href="#pr" style="display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 9px; background: #4338CA; color: #FFFFFF; text-decoration: none; font-weight: 600;">Open pull request</a>
+        <a href="#jira" style="display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 9px; border: 1px solid #D1D5DB; background: #FFFFFF; color: #111827; text-decoration: none; font-weight: 600;">Open in Jira</a>
+        <button type="button" style="min-height: 40px; padding: 0 14px; border-radius: 9px; border: 1px solid #D1D5DB; background: #FFFFFF; color: #111827; font: inherit; font-weight: 600; cursor: pointer;">Message the builder</button>
+      </div>
+    </section>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start;">
+      <section style="flex: 999 1 600px; min-width: 0; background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 14px; overflow: hidden;">
+        <div role="tablist" aria-label="Ticket detail" style="display: flex; gap: 4px; padding: 8px 12px 0; border-bottom: 1px solid #E5E7EB; overflow-x: auto;">
+          <sc-for list="{{tabs}}" as="t" hint-placeholder-count="4">
+            <button type="button" role="tab" aria-selected="{{t.selected}}" onClick="{{t.pick}}" style="{{t.style}}">{{t.label}}</button>
+          </sc-for>
+        </div>
+
+        <sc-if value="{{showTimeline}}" hint-placeholder-val="{{ true }}">
+          <ol style="list-style: none; margin: 0; padding: 20px 24px; display: flex; flex-direction: column;">
+            <sc-for list="{{timeline}}" as="e" hint-placeholder-count="10">
+              <li style="display: flex; gap: 14px;">
+                <span style="flex: 0 0 48px; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #4B5563; padding-top: 2px;">{{e.time}}</span>
+                <span style="flex: 0 0 14px; display: flex; flex-direction: column; align-items: center;">
+                  <span style="width: 12px; height: 12px; border-radius: 50%; margin-top: 3px; background: {{e.dot}};"></span>
+                  <span style="flex: 1; width: 2px; background: #E5E7EB; min-height: 26px;"></span>
+                </span>
+                <span style="display: flex; flex-direction: column; gap: 3px; padding-bottom: 16px; min-width: 0;">
+                  <span style="font-weight: 600; color: #111827;">{{e.title}}</span>
+                  <span style="font-size: 13px; color: #4B5563; line-height: 1.45;">{{e.detail}}</span>
+                </span>
+              </li>
+            </sc-for>
+          </ol>
+        </sc-if>
+
+        <sc-if value="{{showAgents}}" hint-placeholder-val="{{ false }}">
+          <div style="padding: 16px 20px; display: flex; flex-direction: column; gap: 10px;">
+            <sc-for list="{{agents}}" as="a" hint-placeholder-count="3">
+              <div style="border: 1px solid #E5E7EB; border-radius: 12px; padding: 14px 16px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;">
+                <span style="display: flex; flex-direction: column; gap: 3px;">
+                  <span style="font-weight: 600;">{{a.role}}</span>
+                  <span style="font-size: 13px; color: #4B5563;">{{a.turns}} turns · {{a.cost}} · {{a.tokens}} output tokens</span>
+                </span>
+                <a href="#output" style="display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid #D1D5DB; color: #111827; text-decoration: none; font-weight: 500;">View output</a>
+              </div>
+            </sc-for>
+            <div style="border-radius: 12px; background: #0F172A; color: #E2E8F0; padding: 14px 16px; font-family: 'JetBrains Mono', monospace; font-size: 12.5px; line-height: 1.6; display: flex; flex-direction: column; gap: 6px;">
+              <span style="color: #CBD5E1;">builder · fix round 1 · 23:10</span>
+              <span>The review is right: a refund in another currency would copy the newest invoice’s tax line. Writing the test first.</span>
+              <span style="color: #FCD34D;">$ go test -tags=integration -race -run TestRefund_ ./internal/billing/</span>
+              <span>It fails as the review predicted. Applying the fix: copy the tax line from the original invoice, in its own currency.</span>
+            </div>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{showCI}}" hint-placeholder-val="{{ false }}">
+          <div style="overflow-x: auto;">
+            <table style="width: 100%; border-collapse: collapse; min-width: 620px;">
+              <thead>
+                <tr style="text-align: left; font-size: 12px; color: #4B5563; background: #F9FAFB;">
+                  <th style="padding: 10px 20px; font-weight: 600;">Round</th>
+                  <th style="padding: 10px 12px; font-weight: 600;">Head</th>
+                  <th style="padding: 10px 12px; font-weight: 600;">Failed check</th>
+                  <th style="padding: 10px 20px; font-weight: 600;">What afm did</th>
+                </tr>
+              </thead>
+              <tbody>
+                <sc-for list="{{ci}}" as="c" hint-placeholder-count="5">
+                  <tr style="border-top: 1px solid #F1F2F4;">
+                    <td style="padding: 12px 20px;">{{c.round}}</td>
+                    <td style="padding: 12px; font-family: 'JetBrains Mono', monospace; font-size: 13px;">{{c.head}}</td>
+                    <td style="padding: 12px;">{{c.check}}</td>
+                    <td style="padding: 12px 20px; color: #374151;">{{c.action}}</td>
+                  </tr>
+                </sc-for>
+              </tbody>
+            </table>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{showFindings}}" hint-placeholder-val="{{ false }}">
+          <div style="padding: 16px 20px; display: flex; flex-direction: column; gap: 10px;">
+            <sc-for list="{{findings}}" as="f" hint-placeholder-count="3">
+              <div style="border: 1px solid #E5E7EB; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px;">
+                <span style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;"><span style="{{f.badge}}">{{f.severity}}</span><span style="font-size: 12px; color: #4B5563;">{{f.source}}</span><span style="font-size: 12px; color: #166534; font-weight: 600;">{{f.status}}</span></span>
+                <span style="line-height: 1.5;">{{f.text}}</span>
+              </div>
+            </sc-for>
+          </div>
+        </sc-if>
+      </section>
+
+      <aside style="flex: 1 1 300px; max-width: 380px; min-width: 0; display: flex; flex-direction: column; gap: 16px;">
+        <section style="background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px;">
+          <h2 style="margin: 0; font-size: 15px; font-weight: 600;">Cost, at API prices</h2>
+          <div style="font-size: 28px; font-weight: 700; letter-spacing: -0.02em;">$25.41</div>
+          <div style="display: flex; height: 10px; border-radius: 6px; overflow: hidden;" aria-hidden="true">
+            <span style="width: 69%; background: #4338CA;"></span><span style="width: 19%; background: #0EA5E9;"></span><span style="width: 12%; background: #F59E0B;"></span>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 6px; font-size: 13px;">
+            <span style="display: flex; justify-content: space-between;"><span style="display: flex; align-items: center; gap: 8px;"><span style="width: 10px; height: 10px; border-radius: 3px; background: #4338CA;"></span>Builder</span><span>$17.50</span></span>
+            <span style="display: flex; justify-content: space-between;"><span style="display: flex; align-items: center; gap: 8px;"><span style="width: 10px; height: 10px; border-radius: 3px; background: #0EA5E9;"></span>Reviewer</span><span>$4.72</span></span>
+            <span style="display: flex; justify-content: space-between;"><span style="display: flex; align-items: center; gap: 8px;"><span style="width: 10px; height: 10px; border-radius: 3px; background: #F59E0B;"></span>QA</span><span>$3.19</span></span>
+          </div>
+        </section>
+
+        <section style="background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px;">
+          <h2 style="margin: 0; font-size: 15px; font-weight: 600;">At a glance</h2>
+          <dl style="margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;">
+            <sc-for list="{{facts}}" as="k" hint-placeholder-count="6">
+              <div style="display: flex; flex-direction: column; gap: 2px;"><dt style="font-size: 12px; color: #4B5563;">{{k.label}}</dt><dd style="margin: 0; font-weight: 600;">{{k.value}}</dd></div>
+            </sc-for>
+          </dl>
+        </section>
+
+        <section style="background: #FFF7ED; border: 1px solid #FED7AA; border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px;">
+          <h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #7C2D12;">After merge, by a person</h2>
+          <span style="font-size: 13px; line-height: 1.5; color: #431407;">Repair the one invoice the bug already changed on staging through the app, then add the call and the row read back to the pull request.</span>
+        </section>
+      </aside>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1380}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { tab: 'Timeline' }; }
+  renderVals() {
+    const cur = this.state.tab;
+    const tabs = ['Timeline', 'Agents', 'CI', 'Findings'].map((label) => ({ label, selected: cur === label ? 'true' : 'false', pick: () => this.setState({ tab: label }), style: 'min-height: 44px; padding: 0 14px; border: 0; background: transparent; font: inherit; font-weight: ' + (cur === label ? '600' : '500') + '; color: ' + (cur === label ? '#1E1B4B' : '#4B5563') + '; border-bottom: 2px solid ' + (cur === label ? '#4338CA' : 'transparent') + '; cursor: pointer;' }));
+    const c = { plan: '#6366F1', build: '#4338CA', ok: '#16A34A', warn: '#EA580C', retry: '#64748B' };
+    const timeline = [
+      { time: '22:35', title: 'Build started', detail: 'Lease on billing.invoices granted by the plan. Builder reads the refund path.', dot: c.build },
+      { time: '22:41', title: 'QA and review passed', detail: 'QA checked all three criteria; the reviewer found nothing must-fix.', dot: c.ok },
+      { time: '22:47', title: 'Pull request #214 opened', detail: '12 minutes after the start. Jira moved to In Progress, with a comment linking the pull request.', dot: c.build },
+      { time: '23:07', title: 'Requirements review blocked it', detail: 'A refund issued in another currency keeps the wrong tax line. Rerun once, as possibly flaky.', dot: c.warn },
+      { time: '23:09', title: 'Fix round 1', detail: 'Failed again, so the same builder session was resumed. Test written first, seen failing, then the currency check added.', dot: c.build },
+      { time: '23:18', title: 'Approved by the CI reviewer', detail: 'github-actions approved head c4b92f0.', dot: c.ok },
+      { time: '23:35', title: 'Integration Shard 3 failed', detail: 'An older refund test expected the old tax line. Rerun once, then failed again.', dot: c.warn },
+      { time: '23:45', title: 'Fix round 2 of 2', detail: 'The builder aligned the old test with the new rule and pushed e05d71b.', dot: c.build },
+      { time: '00:17', title: 'CI passed', detail: 'Every required check green, approved, mergeable.', dot: c.ok },
+      { time: '00:18', title: 'Merged by sam', detail: 'Squashed as 4f2c9e1. Jira moved to Ready for QA with a merge comment.', dot: c.ok }
+    ];
+    const agents = [
+      { role: 'Builder', turns: 4, cost: '$17.50', tokens: '37,863' },
+      { role: 'Reviewer', turns: 4, cost: '$4.72', tokens: '17,825' },
+      { role: 'QA', turns: 4, cost: '$3.19', tokens: '11,390' }
+    ];
+    const ci = [
+      { round: '0', head: 'a17e3c2', check: 'Requirements review', action: 'Rerun once: no changed file in its log' },
+      { round: '1', head: 'a17e3c2', check: 'Requirements review', action: 'Fix round: the review’s currency case' },
+      { round: '1', head: 'c4b92f0', check: 'Integration Tests', action: 'Rerun once: summary log names no file' },
+      { round: '2', head: 'c4b92f0', check: 'Integration Tests', action: 'Fix round: an older refund test' },
+      { round: '-', head: 'e05d71b', check: 'None', action: 'All green, ready to merge' }
+    ];
+    const badge = (bg, fg) => 'font-size: 11px; font-weight: 700; border-radius: 6px; padding: 2px 8px; background: ' + bg + '; color: ' + fg + ';';
+    const findings = [
+      { severity: 'Blocking', source: 'CI requirements review', status: 'Fixed in round 1', text: 'The refund copies the tax line from the newest invoice row, not the original one, so a refund in another currency gets the wrong rate.', badge: badge('#FFEDD5', '#9A3412') },
+      { severity: 'Nit', source: 'CI requirements review', status: 'Optional', text: 'The pull request body cited an older commit for the refund rule.', badge: badge('#FEF9C3', '#854D0E') }
+    ];
+    const facts = [
+      { label: 'Time to PR', value: '12 min' }, { label: 'Plan to merge', value: '1h 43m' },
+      { label: 'CI fix rounds', value: '2 of 2' }, { label: 'Reruns', value: '2' },
+      { label: 'Peak memory', value: '1.6 GB' }, { label: 'Files changed', value: '3 (+226 −5)' }
+    ];
+    return { tabs, showTimeline: cur === 'Timeline', showAgents: cur === 'Agents', showCI: cur === 'CI', showFindings: cur === 'Findings', timeline, agents, ci, findings, facts };
+  }
+}
+</script>
+</body>
+</html>

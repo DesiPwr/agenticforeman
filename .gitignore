@@ -1,0 +1,14 @@
+/bin/
+coverage.out
+/.cache/
+.afm/
+*.log
+/web/node_modules/
+/web/e2e/node_modules/
+/web/e2e/test-results/
+/web/e2e/playwright-report/
+# make web writes the built UI here; only the placeholder is kept.
+/internal/webui/dist/*
+!/internal/webui/dist/.gitkeep
+coverage.html
+CLAUDE.local.md

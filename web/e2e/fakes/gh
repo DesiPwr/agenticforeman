@@ -1,0 +1,184 @@
+#!/usr/bin/env node
+// A stand-in for the GitHub CLI, first on afm serve's PATH in the end-to-end
+// suite. It answers as internal/github's fake does in the Go tests: an empty
+// pull request list, a made-up pull request on create, and 404 for any API
+// path it was not given an answer for, so nothing reaches GitHub. It also says it is logged in and reaches
+// the repo, for Setup. Every call is appended to $AFM_E2E_CALLS.
+//
+// $AFM_E2E_GH_API may name a JSON file of what GitHub says, for the
+// operator feed's fixture: {"answers": {"<api path>": <body>}}
+// answers those paths with 200, and {"rateLimit": {"limit": 5000,
+// "remaining": 300}} reports that allowance on every API answer, low enough
+// for afm to say so.
+// CommonJS, as a file with no extension is to node.
+const { appendFileSync, existsSync, readFileSync } = require("node:fs");
+const { join } = require("node:path");
+
+const args = process.argv.slice(2);
+const file = process.env.AFM_E2E_CALLS;
+if (file) appendFileSync(file, JSON.stringify({ bin: "gh", args }) + "\n");
+const github = process.env.AFM_E2E_GH_API ? JSON.parse(readFileSync(process.env.AFM_E2E_GH_API, "utf8")) : {};
+
+// head prints the status line and headers gh prints with -i.
+function head(status) {
+  if (!args.includes("-i")) return;
+  console.log(status);
+  const rl = github.rateLimit;
+  if (rl) {
+    console.log(`X-Ratelimit-Limit: ${rl.limit}`);
+    console.log(`X-Ratelimit-Remaining: ${rl.remaining}`);
+    console.log(`X-Ratelimit-Reset: ${Math.floor(Date.now() / 1000) + 3600}`);
+  }
+  console.log();
+}
+
+function notFound() {
+  head("HTTP/2.0 404 Not Found");
+  console.log(JSON.stringify({ message: "Not Found" }));
+  console.error("gh: Not Found (HTTP 404)");
+  return 1;
+}
+
+// merged lists, a line each, the merges that were asked for,
+// each with when, after a tab: from then on that pull request's answer
+// under "merged" takes the place of its answer under "answers", so a pull
+// request afm merged reads as merged, as GitHub's would, and the others
+// stay open.
+const mergedMark = process.env.AFM_E2E_GH_API ? `${process.env.AFM_E2E_GH_API}.merged` : "";
+
+// merges are the merges asked for so far, oldest first: each its merge
+// path and when.
+function merges() {
+  if (mergedMark === "" || !existsSync(mergedMark)) return [];
+  return readFileSync(mergedMark, "utf8")
+    .split("\n")
+    .filter((l) => l !== "")
+    .map((l) => {
+      const [path, at] = l.split("\t");
+      return { path, at: at ?? new Date().toISOString() };
+    });
+}
+
+function wasMerged(path) {
+  return merges().some((m) => m.path === `${path}/merge`);
+}
+
+// "delayMs" holds every API answer back that long, as a slow GitHub does,
+// so a flow can change what GitHub says while afm still acts on its last
+// read.
+function delay() {
+  const ms = Number(github.delayMs ?? 0);
+  if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+// api answers an API call from $AFM_E2E_GH_API's answers, keyed by the
+// path, which gh takes last; any other path is not found.
+function api() {
+  delay();
+  const path = args[args.length - 1];
+  if (mergedMark && path.endsWith("/merge") && args.includes("PUT") && github.answers?.[path]) {
+    appendFileSync(mergedMark, `${path}\t${new Date().toISOString()}\n`);
+  }
+  const after = wasMerged(path) ? github.merged?.[path] : undefined;
+  const body = after ?? github.answers?.[path];
+  if (body === undefined) return notFound();
+  head("HTTP/2.0 200 OK");
+  console.log(JSON.stringify(body));
+  return 0;
+}
+
+// flag is the value after name in the call's arguments, "" with none.
+function flag(name) {
+  const i = args.indexOf(name);
+  return i >= 0 && i + 1 < args.length ? args[i + 1] : "";
+}
+
+// prList lists pull requests: none open, and those merged here (merges)
+// in the repo asked about, from the branch --head names or whose title or
+// branch holds what --search names, as afm looks for a merge it waits on.
+function prList() {
+  if (flag("--state") !== "merged") {
+    console.log("[]");
+    return 0;
+  }
+  const repo = flag("--repo");
+  const head = flag("--head");
+  const search = flag("--search").toUpperCase();
+  const out = [];
+  for (const m of merges().reverse()) {
+    const pull = m.path.replace(/\/merge$/, "");
+    const [, owner, name, , n] = pull.split("/");
+    const p = github.merged?.[pull] ?? github.answers?.[pull];
+    if (!p || `${owner}/${name}` !== repo) continue;
+    const ref = p.head?.ref ?? "";
+    if (head && ref !== head) continue;
+    if (search && !`${p.title ?? ""} ${ref}`.toUpperCase().includes(search)) continue;
+    out.push({
+      number: Number(n),
+      url: p.html_url ?? `https://github.com/${repo}/pull/${n}`,
+      title: p.title ?? "",
+      headRefName: ref,
+      mergeCommit: { oid: p.merge_commit_sha ?? `m${n}` },
+      mergedBy: { login: "e2e" },
+      mergedAt: m.at,
+    });
+  }
+  console.log(JSON.stringify(out));
+  return 0;
+}
+
+function repoView() {
+  const repo = args[2] ?? "acme/widgets";
+  const [owner, name] = repo.split("/");
+  console.log(
+    JSON.stringify({
+      name,
+      nameWithOwner: repo,
+      owner: { login: owner },
+      url: `https://github.com/${repo}`,
+      defaultBranchRef: { name: "main" },
+      isPrivate: false,
+      visibility: "PUBLIC",
+    }),
+  );
+  return 0;
+}
+
+function answer() {
+  const [cmd, sub] = args;
+  if (cmd === "--version") {
+    console.log("gh version 2.106.0 (e2e fake)");
+    return 0;
+  }
+  if (cmd === "auth" && sub === "status") {
+    // A file named gh-signed-out in HOME signs gh out, so the Setup flows
+    // can take the GitHub connection down and bring it back.
+    if (existsSync(join(process.env.HOME ?? "", "gh-signed-out"))) {
+      console.error("You are not logged into any GitHub hosts. To log in, run: gh auth login");
+      return 1;
+    }
+    console.log("github.com\n  ✓ Logged in to github.com account e2e (e2e fake)");
+    return 0;
+  }
+  if (cmd === "repo" && sub === "view") return repoView();
+  if (cmd === "api") return api();
+  if (cmd === "pr") {
+    switch (sub) {
+      case "list":
+        return prList();
+      case "create":
+        console.log("https://github.com/acme/widgets/pull/42");
+        return 0;
+      case "ready":
+      case "edit":
+        return 0;
+      case "view":
+        console.error(`GraphQL: Could not resolve to a PullRequest with the number of ${args[2]}. (repository.pullRequest)`);
+        return 1;
+    }
+  }
+  console.error("fake gh: unsupported", args.join(" "));
+  return 2;
+}
+
+process.exit(answer());

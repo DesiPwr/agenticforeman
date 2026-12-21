@@ -1,0 +1,55 @@
+version: "2"
+
+run:
+  # Lint the integration and whole-epic tests too, which only build with
+  # these tags.
+  build-tags:
+    - integration
+    - epic
+  # afm builds several tickets at once, each linting its own worktree with its own cache, so
+  # their runs need not wait on one another's lock (9 Dec 2026: "parallel golangci-lint is running").
+  allow-parallel-runners: true
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - gocognit
+    - gosec
+    - misspell
+    - nilerr
+    - noctx
+    - revive
+    - unconvert
+    - unparam
+    - wrapcheck
+  settings:
+    gocognit:
+      min-complexity: 15
+    misspell:
+      locale: UK
+      # US spellings fixed by other tools (JSON keys, environment variables,
+      # MCP method names).
+      ignore-rules:
+        - utilization
+        - color
+        - initialize
+        - initialized
+    wrapcheck:
+      # Errors returned inside this module are already wrapped with context.
+      ignore-package-globs:
+        - github.com/DesiPwr/agenticforeman/*
+  exclusions:
+    presets:
+      - std-error-handling
+    rules:
+      # Tests open files and start processes from paths they made themselves.
+      - path: _test\.go
+        linters:
+          - gosec
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
