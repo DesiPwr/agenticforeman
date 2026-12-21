@@ -78,17 +78,9 @@ func versionedSubjects(s string) map[string]bool {
 	ws := rawWords(withoutAsides(s))
 	out := map[string]bool{}
 	add := func(i int) {
-		if i >= 0 && i < len(ws) && containerWords[ws[i]] {
-			i--
+		if w, ok := subjectAt(ws, i); ok {
+			out[w] = true
 		}
-		if i < 0 || i >= len(ws) {
-			return
-		}
-		w := ws[i]
-		if versionNumber.MatchString(w) || versionNouns[w] || latestWords[w] || containerWords[w] || notVersioned[w] || gapWords[w] || kindWords[w] {
-			return
-		}
-		out[stem(dropExt(w))] = true
 	}
 	for i, w := range ws {
 		switch {
@@ -102,4 +94,21 @@ func versionedSubjects(s string) map[string]bool {
 		}
 	}
 	return out
+}
+
+// subjectAt is the subject ws[i] names, stemmed, if any: a container word
+// stands for the word before it, and a word that only says something of a
+// version is none.
+func subjectAt(ws []string, i int) (string, bool) {
+	if i >= 0 && i < len(ws) && containerWords[ws[i]] {
+		i--
+	}
+	if i < 0 || i >= len(ws) {
+		return "", false
+	}
+	w := ws[i]
+	if versionNumber.MatchString(w) || versionNouns[w] || latestWords[w] || containerWords[w] || notVersioned[w] || gapWords[w] || kindWords[w] {
+		return "", false
+	}
+	return stem(dropExt(w)), true
 }
