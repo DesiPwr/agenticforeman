@@ -51,6 +51,7 @@ Commands that call the local API (start it first with afm serve):
   rework    Send a ticket's open pull request back to its builder: afm rework <ticket> "<note>"
   hold      Hold a queued, building or stalled ticket in a running run, stopping its builder: afm hold <ticket> "<reason>"
   drop      Take a queued, held or stalled ticket out of a running run, back to the tracker's ready state: afm drop <ticket> "<reason>"
+  repair    Let a repo's tickets stop waiting for its red base's fix, which a person makes: afm repair release <owner/name> "<reason>"
   first     Put tickets of a run first, ahead of the rest for the next free builder: afm first --run <id> <ticket>... [--clear]
   say      Send an agent a message; one to a builder answers its oldest open question
   reply     Answer a question or message an agent sent you: afm reply <message id> "<text>"
@@ -194,7 +195,7 @@ func (a App) Run(ctx context.Context, args []string) int {
 }
 
 // apiCommands are the commands that call the API, which take --server.
-var apiCommands = []string{"plan", "run", "start", "status", "stop", "inbox", "questions", "decide", "approval", "merge", "resume", "rework", "hold", "drop", "first", "say", "reply",
+var apiCommands = []string{"plan", "run", "start", "status", "stop", "inbox", "questions", "decide", "approval", "merge", "resume", "rework", "hold", "drop", "repair", "first", "say", "reply",
 	"watch", "report", "gc", "top", "project", "logs", "ui", "timeline", "stack", "intake", "epic", "usage-limit"}
 
 func isAPICommand(name string) bool {

@@ -91,6 +91,8 @@ func (a App) parseAPI(name string, args []string) (apiCall, error) {
 		return a.parseHold(args)
 	case "drop":
 		return a.parseDrop(args)
+	case "repair":
+		return a.parseRepair(args)
 	case "first":
 		return a.parseFirst(args)
 	case "decide":
