@@ -112,7 +112,7 @@ func rewords(item string, a Allowance) bool {
 			return true
 		}
 	}
-	return sameSubject(item, a)
+	return sameSubject(item, a) || sameVersioned(item, a)
 }
 
 // sameSubject says whether item names the check a allowed, or a part of
