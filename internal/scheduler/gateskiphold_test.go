@@ -166,3 +166,30 @@ func TestAMustRunGapIsNotOfferedForSkipping(t *testing.T) {
 		t.Errorf("decisions = %+v, want no gate skip decision", ds)
 	}
 }
+
+// The skip answer says what later rounds match an item by, and promises no
+// match whatever the wording, which matching by words cannot keep.
+func TestGateSkipOptionSaysWhatItCovers(t *testing.T) {
+	if strings.Contains(GateSkipOptionSkip, "however") {
+		t.Errorf("skip option %q promises a match however the gate words it", GateSkipOptionSkip)
+	}
+	for _, want := range []string{"words", "check", "latest version", "still holds"} {
+		if !strings.Contains(GateSkipOptionSkip, want) {
+			t.Errorf("skip option %q does not say %q", GateSkipOptionSkip, want)
+		}
+	}
+	if q := gateSkipQuestion("DEV-1", []review.SkipSuggestion{notRunSkip}); strings.Contains(q, "even worded differently") {
+		t.Errorf("question %q promises a match however it is worded", q)
+	}
+}
+
+// A skip answered before the option was reworded still allows its items.
+func TestAnEarlierWordedSkipAnswerStillAllows(t *testing.T) {
+	d := store.PersonDecision{ID: 5, Asker: decision.AskerAfm, Question: gateSkipQuestion("DEV-1", []review.SkipSuggestion{notRunSkip}),
+		Tickets: []string{"DEV-1"}, State: store.PersonDecisionAnswered, Answer: 1,
+		Options: []string{gateSkipOptionSkipBefore, gateSkipOptionHold}}
+	want := []review.Allowance{{Decision: 5, Item: notRunSkip.Item, Entry: notRunSkip.Entry}}
+	if got := gateAllowances([]store.PersonDecision{d}); !slices.Equal(got, want) {
+		t.Errorf("allowances = %+v, want %+v", got, want)
+	}
+}
