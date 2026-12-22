@@ -121,7 +121,7 @@ func flags(line string) []string {
 // marker, or the reply's first line when the block carries none, and what
 // it could not run. A marker that is missing or unreadable, or one that
 // blocks with no must-fix finding, adds a must-fix finding saying so.
-func parseGate(text string) (gateVerdict, error) {
+func parseGate(text string, earlier ...string) (gateVerdict, error) {
 	body, err := blockBody(text, reviewFence, ErrNoReview)
 	if err != nil {
 		return gateVerdict{}, err
@@ -141,7 +141,7 @@ func parseGate(text string) (gateVerdict, error) {
 		mark = firstLine(text)
 	}
 	fs := flags(mark)
-	why, items := incomplete(text, fs, v.NotRun)
+	why, items := incomplete(fs, v.NotRun, append(slices.Clone(earlier), text)...)
 	out := gateVerdict{findings: findings, marker: mark, incomplete: why, notRun: items}
 	switch {
 	case len(fs) == 0:
@@ -153,11 +153,11 @@ func parseGate(text string) (gateVerdict, error) {
 }
 
 // incomplete says what a gate skill could not run, from its marker's flags
-// other than OK and BLOCKING, the block's not_run, and its report outside
-// the block saying something was not run. Empty means it ran in full. It
+// other than OK and BLOCKING, the block's not_run, and its replies' reports
+// outside the block saying something was not run. Empty means it ran in full. It
 // also gives each thing not run as an item: one per marker flag, one per
 // part of not_run, and one per report match, for gate_may_skip to judge.
-func incomplete(text string, fs []string, reported string) (string, []string) {
+func incomplete(fs []string, reported string, replies ...string) (string, []string) {
 	var why, items []string
 	if other := slices.DeleteFunc(slices.Clone(fs), func(f string) bool { return slices.Contains(verdictFlags, f) }); len(other) > 0 {
 		why = append(why, "its marker says "+strings.Join(other, ", "))
@@ -169,11 +169,13 @@ func incomplete(text string, fs []string, reported string) (string, []string) {
 		why = append(why, r)
 		items = append(items, splitNotRun(r)...)
 	}
-	report, _, _ := strings.Cut(text, reviewFence)
-	for _, m := range notRun.FindAllString(report, -1) {
-		if m = strings.TrimSpace(m); !slices.Contains(why, m) {
-			why = append(why, m)
-			items = append(items, m)
+	for _, reply := range replies {
+		report, _, _ := strings.Cut(reply, reviewFence)
+		for _, m := range notRun.FindAllString(report, -1) {
+			if m = strings.TrimSpace(m); !slices.Contains(why, m) {
+				why = append(why, m)
+				items = append(items, m)
+			}
 		}
 	}
 	return strings.Join(why, "; "), items

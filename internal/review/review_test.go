@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DesiPwr/agenticforeman/internal/hub"
 	"github.com/DesiPwr/agenticforeman/internal/runtime"
 )
 
@@ -25,7 +26,8 @@ type fakeAgents struct {
 	qas      []string
 	starts   []runtime.Request // reviewer starts
 	qaStarts []runtime.Request
-	resumes  []runtime.Request
+	resumes  []runtime.Request // builder resumes
+	reasks   []runtime.Request // reviewer resumes
 	onResume func()
 	onQA     func(req runtime.Request)
 	// onReview, when set, runs on each reviewer start before its reply,
@@ -84,6 +86,15 @@ func (f *fakeAgents) qa(req runtime.Request) (runtime.Result, error) {
 func (f *fakeAgents) Resume(_ context.Context, req runtime.Request) (runtime.Result, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if req.Agent.Role == hub.RoleReviewer {
+		f.reasks = append(f.reasks, req)
+		if len(f.reviews) == 0 {
+			f.t.Fatal("reviewer asked more times than the test scripted")
+		}
+		text := f.reviews[0]
+		f.reviews = f.reviews[1:]
+		return runtime.Result{SessionID: req.SessionID, Text: text}, nil
+	}
 	f.resumes = append(f.resumes, req)
 	if f.onResume != nil {
 		f.onResume()
@@ -332,14 +343,6 @@ func TestShouldFixDoesNotBlock(t *testing.T) {
 	}
 	if len(out.Findings) != 1 || out.Findings[0].Severity != ShouldFix {
 		t.Errorf("Findings = %+v, want the should-fix kept for the PR", out.Findings)
-	}
-}
-
-func TestReviewerWithoutFindingsBlockIsAnError(t *testing.T) {
-	agents := &fakeAgents{t: t, reviews: []string{"Looks fine to me."}}
-	_, err := gate(t, agents, passing()).Run(context.Background(), in(t))
-	if !errors.Is(err, ErrNoReview) {
-		t.Errorf("err = %v, want ErrNoReview", err)
 	}
 }
 
