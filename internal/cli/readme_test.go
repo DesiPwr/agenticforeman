@@ -12,19 +12,30 @@ import (
 	"github.com/DesiPwr/agenticforeman/internal/setup"
 )
 
-// The README's Usage section is what a first-time operator copies, so every
-// afm command in it must parse with the flags afm really has.
+// The guide's install section and the README's quick start are what a
+// first-time operator copies, so every afm command in them must parse with
+// the flags afm really has.
 
 func readUsage(t *testing.T) string {
 	t.Helper()
-	raw, err := os.ReadFile("../../README.md")
+	return readSection(t, "../../docs/guide.md", "Install and run")
+}
+
+func readQuickStart(t *testing.T) string {
+	t.Helper()
+	return readSection(t, "../../README.md", "Quick start")
+}
+
+// readSection returns the ## heading section of the Markdown file at path.
+func readSection(t *testing.T, path, heading string) string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("read README: %v", err)
+		t.Fatalf("read %s: %v", path, err)
 	}
-	readme := string(raw)
-	_, usage, ok := strings.Cut(readme, "\n## Usage\n")
+	_, usage, ok := strings.Cut(string(raw), "\n## "+heading+"\n")
 	if !ok {
-		t.Fatal("README has no ## Usage section")
+		t.Fatalf("%s has no ## %s section", path, heading)
 	}
 	if next := strings.Index(usage, "\n## "); next >= 0 {
 		usage = usage[:next]
@@ -108,7 +119,7 @@ func TestShellWords(t *testing.T) {
 }
 
 func TestReadmeUsageCommandsParse(t *testing.T) {
-	cmds := readmeCommands(readUsage(t))
+	cmds := append(readmeCommands(readUsage(t)), readmeCommands(readQuickStart(t))...)
 	seen := map[string]bool{}
 	for _, args := range cmds {
 		seen[args[0]] = true
