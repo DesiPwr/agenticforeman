@@ -774,6 +774,8 @@ type loop struct {
 	rounds          map[string]context.CancelCauseFunc
 	mergeStops      map[string]MergeStop
 	mergeStopsTaken map[int64]bool
+	// roundHolds are the rounds an operator's hold stopped, until they end.
+	roundHolds map[string]HoldAsked
 	// dropsTaken are the operator's drop requests already carried out, and
 	// closedPolls the polls since the tracker was last read for tickets it
 	// closed (see takeDrops and syncClosed).
@@ -815,6 +817,7 @@ func newLoop() *loop {
 		cancels: map[string]context.CancelCauseFunc{}, holdsTaken: map[int64]bool{}, dropsTaken: map[int64]bool{},
 		replansTaken: map[int64]bool{},
 		rounds:       map[string]context.CancelCauseFunc{}, mergeStops: map[string]MergeStop{}, mergeStopsTaken: map[int64]bool{},
+		roundHolds: map[string]HoldAsked{},
 	}
 }
 
@@ -1481,6 +1484,7 @@ func (s *Scheduler) collect(ctx context.Context, l *loop, r result) {
 	if s.endForMerge(ctx, l, r) {
 		return
 	}
+	l.heldRound(&r)
 	if r.held != "" {
 		l.keepHeld(r.key)
 		l.left[r.key] = true

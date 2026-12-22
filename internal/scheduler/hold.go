@@ -81,6 +81,37 @@ type HoldAsked struct {
 	Asked  int64  `json:"asked,omitempty"`
 }
 
+// HoldReader reads what OperatorHold needs. *store.Store is one.
+type HoldReader interface {
+	ListSubjectEvents(ctx context.Context, runID int64, subject string, kinds ...string) ([]store.Event, error)
+	GetTicket(ctx context.Context, runID int64, key string) (store.Ticket, error)
+}
+
+// OperatorHold is the operator's afm hold that holds key in run runID now,
+// and whether one does: from the run taking it, while the builder or round
+// it stopped may still be ending, until afm resume puts the ticket back.
+// An ask the run has not taken holds nothing yet.
+func OperatorHold(ctx context.Context, st HoldReader, runID int64, key string) (HoldAsked, bool, error) {
+	evs, err := st.ListSubjectEvents(ctx, runID, key, EventHeldByOperator, EventHoldCleared, EventResumed)
+	if err != nil {
+		return HoldAsked{}, false, fmt.Errorf("read the holds of %s: %w", key, err)
+	}
+	if len(evs) == 0 || evs[len(evs)-1].Kind != EventHeldByOperator {
+		return HoldAsked{}, false, nil
+	}
+	var h HoldAsked
+	if err := json.Unmarshal([]byte(evs[len(evs)-1].Body), &h); err != nil {
+		return HoldAsked{}, false, fmt.Errorf("read the hold of %s: %w", key, err)
+	}
+	// afm resume marks the ticket resumed before its build records that
+	// it took the resume.
+	t, err := st.GetTicket(ctx, runID, key)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return HoldAsked{}, false, fmt.Errorf("read %s: %w", key, err)
+	}
+	return h, t.State != StateResumed, nil
+}
+
 // operatorHeldPrefix starts the wait of a ticket an operator held.
 const operatorHeldPrefix = "held by "
 
@@ -180,6 +211,12 @@ func (l *loop) stopped(key string) {
 // it is held, where a stop would send it back to the queue. Its leases are
 // released as a stop's.
 func (j *job) heldResult(ctx context.Context, h *heldByOperator) result {
+	return result{key: j.t.Key, sb: j.sb, session: j.session, held: j.hold(ctx, h)}
+}
+
+// hold keeps the work of a build or round an operator's hold stopped and
+// holds its ticket, with any pull request it has, saying why.
+func (j *job) hold(ctx context.Context, h *heldByOperator) string {
 	ctx = context.WithoutCancel(ctx)
 	_, kept := j.keep(ctx)
 	why := OperatorHeldWaits(h.By, h.Reason)
@@ -188,13 +225,14 @@ func (j *job) heldResult(ctx context.Context, h *heldByOperator) result {
 	j.comment(ctx, fmt.Sprintf("%s held this ticket with afm hold: %s\n\nafm stopped its builder. Work is kept: %s. afm resume brings it back.",
 		h.By, h.Reason, kept))
 	j.s.log.Info("held by the operator; its builder stopped", "ticket", j.t.Key, "by", h.By)
-	return result{key: j.t.Key, sb: j.sb, session: j.session, held: why}
+	return why
 }
 
 // takeHolds carries out each operator's hold not yet carried out: a
 // building ticket's builder is stopped, and held as its build ends; a
-// queued one, or one not yet started, is held now. A ticket past building
-// is left as it is.
+// queued one, or one not yet started, is held now; a round on an open pull
+// request is stopped as a build is. A ticket past building is left as it
+// is.
 func (s *Scheduler) takeHolds(ctx context.Context, l *loop) {
 	asks, err := s.d.Store.ListKindEvents(ctx, s.cfg.RunID, EventHoldAsked, EventHeldByOperator, EventHoldCleared)
 	if err != nil {
@@ -228,6 +266,14 @@ func (s *Scheduler) takeHolds(ctx context.Context, l *loop) {
 func (s *Scheduler) takeHold(ctx context.Context, l *loop, key string, h HoldAsked) {
 	if cancel, building := l.cancels[key]; building {
 		s.heldEvent(ctx, key, h)
+		cancel(heldByOperator{h})
+		return
+	}
+	// The round's job holds the ticket as it ends (interrupt); the run
+	// collects it as held (heldRound).
+	if cancel, inRound := l.rounds[key]; inRound {
+		s.heldEvent(ctx, key, h)
+		l.roundHolds[key] = h
 		cancel(heldByOperator{h})
 		return
 	}
@@ -270,6 +316,17 @@ func (s *Scheduler) holdStalled(ctx context.Context, l *loop, key string, h Hold
 	}
 	s.log.Info("held by the operator while stalled", "ticket", key, "by", h.By)
 	return true
+}
+
+// heldRound marks r held when an operator's hold stopped its round, so the
+// run collects it as a held build.
+func (l *loop) heldRound(r *result) {
+	h, ok := l.roundHolds[r.key]
+	if !ok {
+		return
+	}
+	delete(l.roundHolds, r.key)
+	r.held = OperatorHeldWaits(h.By, h.Reason)
 }
 
 func (s *Scheduler) heldEvent(ctx context.Context, key string, h HoldAsked) {
