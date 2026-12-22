@@ -528,7 +528,8 @@ carries, and a removal from each ticket carrying a removed clause.
 
 Taking a version in changes nothing in the tracker. It reports, for each clause, the old and new
 words, the tickets carrying it and a recommendation: **no work**, or a **new ticket**. No work means
-only the wording changed (case, spacing or punctuation), another ticket already carries the same
+only the wording changed (case, spacing or punctuation; a comparison or maths sign, a minus, a
+percent or currency symbol, or a decimal point is part of the meaning), another ticket already carries the same
 statement, the new version still makes a removed statement, the ledger marks it as nothing to build,
 or the tickets carrying it are not started, so approving edits them where they are. afm compares
 words and the ledger here; it does not read the code to decide that something is already built. The

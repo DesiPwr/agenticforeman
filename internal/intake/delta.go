@@ -58,15 +58,90 @@ func Diff(old, upd []Clause) Delta {
 }
 
 // SameInSubstance says whether two clauses say the same thing: the same
-// label, and the same words and numbers once case, spacing and punctuation
-// are ignored.
+// label, and the same words, numbers and meaning-bearing symbols once case,
+// spacing and punctuation are ignored.
 func SameInSubstance(o, n Clause) bool {
 	return o.Label == n.Label && slices.Equal(substance(o.Text), substance(n.Text))
 }
 
-// substance is text's words and numbers, lower-cased, in order.
+// substance is text's words, numbers and the symbols that change what it
+// says, lower-cased, in order.
 func substance(text string) []string {
-	return strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	rs := []rune(strings.Map(oneDash, strings.ToLower(text)))
+	var out []string
+	var word strings.Builder
+	flush := func() {
+		if word.Len() > 0 {
+			out = append(out, word.String())
+			word.Reset()
+		}
+	}
+	for i, r := range rs {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			word.WriteRune(r)
+			continue
+		}
+		flush()
+		if bearsMeaning(rs, i) {
+			out = append(out, string(r))
+		}
+	}
+	flush()
+	return out
+}
+
+// oneDash writes every dash and the minus sign as a hyphen, so which was
+// typed makes no difference.
+func oneDash(r rune) rune {
+	if r == '−' || unicode.Is(unicode.Pd, r) {
+		return '-'
+	}
+	return r
+}
+
+// bearsMeaning says whether the symbol at i changes what the text says:
+// comparison and maths signs, currency and percent wherever they are, and
+// punctuation only where it works on a number. Anything in doubt counts,
+// which asks a person rather than dropping a change.
+func bearsMeaning(rs []rune, i int) bool {
+	switch r := rs[i]; r {
+	case '%', '‰':
+		return true
+	case '!':
+		return at(rs, i+1) == '='
+	case '-':
+		sign := isAmount(at(rs, i+1)) && !unicode.IsLetter(at(rs, i-1))
+		return sign || betweenNumbers(rs, i)
+	case '*', '/':
+		return betweenNumbers(rs, i)
+	case '.', ',', ':':
+		return unicode.IsDigit(at(rs, i-1)) && unicode.IsDigit(at(rs, i+1))
+	default:
+		return unicode.In(r, unicode.Sm, unicode.Sc)
+	}
+}
+
+// isAmount says whether r starts a number or a sum of money.
+func isAmount(r rune) bool { return unicode.IsDigit(r) || unicode.Is(unicode.Sc, r) }
+
+// betweenNumbers says whether digits stand either side of i, spaces aside.
+func betweenNumbers(rs []rune, i int) bool {
+	before, after := i-1, i+1
+	for unicode.IsSpace(at(rs, before)) {
+		before--
+	}
+	for unicode.IsSpace(at(rs, after)) {
+		after++
+	}
+	return unicode.IsDigit(at(rs, before)) && unicode.IsDigit(at(rs, after))
+}
+
+// at is the rune at i, or 0 outside the text.
+func at(rs []rune, i int) rune {
+	if i < 0 || i >= len(rs) {
+		return 0
+	}
+	return rs[i]
 }
 
 // firstUnused is the first old clause not used yet that matches n, marked
