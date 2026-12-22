@@ -3,12 +3,14 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/DesiPwr/agenticforeman/internal/checkrun"
 	"github.com/DesiPwr/agenticforeman/internal/cli"
 	"github.com/DesiPwr/agenticforeman/internal/review"
+	"github.com/DesiPwr/agenticforeman/internal/scheduler"
 	"github.com/DesiPwr/agenticforeman/internal/store"
 )
 
@@ -125,5 +127,28 @@ func TestHubToolTimeout(t *testing.T) {
 		if got := hubToolTimeout(cli.RunOptions{TimeCap: tt.turn, CheckTimeout: tt.check}); got != tt.want {
 			t.Errorf("hubToolTimeout(turn %v, check %v) = %v, want %v", tt.turn, tt.check, got, tt.want)
 		}
+	}
+}
+
+// The conductor's check runner refuses the checks of a ticket the run has
+// held for the operator, saying so.
+func TestTheConductorRefusesTheChecksOfAHeldTicket(t *testing.T) {
+	t.Parallel()
+	f := newBackendFixture(t)
+	ctx := context.Background()
+	var got checkrun.Result
+	err := withChecks(ctx, f.st, f.run.ID, runChecks{}, nil, func(ctx context.Context) error {
+		appendBody(t, f.st, f.run.ID, checkrun.EventChecks,
+			checkrun.Set{Dir: t.TempDir(), Checks: []checkrun.Check{{Name: "make test", Command: "echo ok"}}, Timeout: time.Minute})
+		appendBody(t, f.st, f.run.ID, scheduler.EventHeldByOperator, scheduler.HoldAsked{By: "naresh", Reason: "wrong approach"})
+		id := appendBody(t, f.st, f.run.ID, checkrun.EventRequested, checkrun.Request{Check: "make test", Agent: "builder-DEV-1", By: "builder"})
+		got = awaitResult(ctx, t, f.st, f.run.ID, id)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Passed || !strings.Contains(got.Output, "naresh held DEV-1 with afm hold") {
+		t.Errorf("result = %+v, want it refused for the operator's hold", got)
 	}
 }

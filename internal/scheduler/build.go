@@ -730,6 +730,11 @@ func (j *job) interrupt(ctx context.Context, cause error) {
 	if mergeStopCause(ctx) != nil {
 		return
 	}
+	// One an operator's hold stopped, in a round on its pull request, is held.
+	if h := heldCause(ctx); h != nil {
+		j.hold(ctx, h)
+		return
+	}
 	ctx = context.WithoutCancel(ctx)
 	_, kept := j.keep(ctx)
 	j.saveState(ctx, StateInterrupted, j.pr)
