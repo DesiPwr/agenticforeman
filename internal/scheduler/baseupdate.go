@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/DesiPwr/agenticforeman/internal/github"
+	"github.com/DesiPwr/agenticforeman/internal/runtime"
 	"github.com/DesiPwr/agenticforeman/internal/sandbox"
 	"github.com/DesiPwr/agenticforeman/internal/store"
 )
@@ -289,8 +290,8 @@ func (s *Scheduler) mayFix(ctx context.Context, l *loop, key string) bool {
 	return ok
 }
 
-// updateBase merges the base into a waiting pull request's branch, resumes
-// its builder to resolve any conflicts, reviews and pushes it again, and
+// updateBase merges the base into a waiting pull request's branch, has
+// its builder resolve any conflicts, reviews and pushes it again, and
 // tells the owner. Anything that goes wrong stalls the ticket with its
 // worktree kept; its pull request stays open for a person. Stopping afm
 // interrupts it instead.
@@ -467,8 +468,8 @@ func (j *job) checkMerged(ctx context.Context, tip string) error {
 	return nil
 }
 
-// resolve resumes the builder to resolve the merge's conflicts and commit
-// it. Files still in conflict, a merge left uncommitted, or a rebase in
+// resolve has the builder resolve the merge's conflicts and commit it, in
+// its own session or a new one, with a second turn for files it left. Files still in conflict, a merge left uncommitted, or a rebase in
 // place of the merge are named in the error.
 func (j *job) resolve(ctx context.Context, merge sandbox.Merge) error {
 	return j.resolveLeft(ctx, merge, func(ctx context.Context) ([]string, error) {
@@ -488,40 +489,80 @@ func (j *job) resolveCaughtUp(ctx context.Context, merge sandbox.Merge) error {
 // conflict.
 func (j *job) resolveLeft(ctx context.Context, merge sandbox.Merge, unresolved func(context.Context) ([]string, error)) error {
 	lane := j.lane()
-	conflicts := merge.Conflicts
 	fail := func(files []string, why error) error {
 		// Kept for the run's pair record; the ticket is held for
 		// the operator, never merged with conflict markers.
 		j.s.recordEvent(ctx, j.t.Key, EventConflictsLeft, ConflictsLeft{Files: files})
 		return fmt.Errorf("merging %s left conflicts the builder did not resolve in %s: %w", lane.Base, list(files), why)
 	}
-	if j.session == "" {
-		return fail(conflicts, errors.New("no builder session to resume"))
+	prompt, files := resolvePrompt(lane.Base, merge.Conflicts), merge.Conflicts
+	for turn := 1; ; turn++ {
+		noSession := j.session == ""
+		res, err := j.resolveTurn(ctx, prompt)
+		if unanswered(err) {
+			// What holds it is the wait, not the conflicts the builder had
+			// yet to resolve.
+			return fmt.Errorf("resolving the merge of %s: %w", lane.Base, err)
+		}
+		left, lerr := unresolved(ctx)
+		if len(left) > 0 {
+			files = left
+		}
+		switch {
+		case err != nil && noSession:
+			return fail(files, fmt.Errorf("no builder session to resume, and a new builder failed: %w", err))
+		case err != nil:
+			return fail(files, fmt.Errorf("builder failed: %w", err))
+		case res.Report != nil && res.Report.Status != "done":
+			return fail(files, fmt.Errorf("builder reported %s: %s", res.Report.Status, res.Report.Summary))
+		case len(left) > 0 && turn < resolveTurns:
+			j.s.log.Info("files still in conflict after the builder's turn; giving it another", "ticket", j.t.Key, "files", left)
+			prompt = unmergedPrompt(lane.Base, left)
+		case res.Report == nil:
+			return fail(files, errors.New("builder ended with no afm-report block"))
+		case len(left) > 0:
+			return fail(left, errors.New("files are still in conflict after two resolve turns"))
+		case lerr != nil:
+			return fail(files, lerr)
+		default:
+			return nil
+		}
 	}
-	res, err := j.resumeAnswered(ctx, resolvePrompt(lane.Base, conflicts))
-	if unanswered(err) {
-		// What holds it is the wait, not the conflicts the builder had yet
-		// to resolve.
-		return fmt.Errorf("resolving the merge of %s: %w", lane.Base, err)
+}
+
+// resolveTurns is how many turns a builder gets to resolve one merge.
+const resolveTurns = 2
+
+// resolveTurn resumes the builder with prompt, or starts a new one in the
+// ticket's worktree when there is no session to resume.
+func (j *job) resolveTurn(ctx context.Context, prompt string) (runtime.Result, error) {
+	if j.session != "" {
+		return j.resumeAnswered(ctx, prompt)
 	}
-	left, lerr := unresolved(ctx)
-	files := conflicts
-	if len(left) > 0 {
-		files = left
+	j.readTicket(ctx)
+	brief := builderBrief(j.sb, j.lane().CommitShape, nil, nil)
+	if set, ok := j.checkSet(); ok {
+		j.recordChecks(ctx, set)
+		brief += checksBrief(set)
 	}
-	switch {
-	case err != nil:
-		return fail(files, fmt.Errorf("builder failed: %w", err))
-	case res.Report == nil:
-		return fail(files, errors.New("builder ended with no afm-report block"))
-	case res.Report.Status != "done":
-		return fail(files, fmt.Errorf("builder reported %s: %s", res.Report.Status, res.Report.Summary))
-	case len(left) > 0:
-		return fail(left, errors.New("files are still in conflict"))
-	case lerr != nil:
-		return fail(files, lerr)
+	res, err := j.s.d.Builder.Start(ctx, runtime.Request{
+		Dir: j.sb.Dir, Brief: brief + j.notes(), Args: j.builderArgs(ctx), Agent: runtime.BuilderFor(j.t.Key),
+		Prompt: prompt + "\n\nThe ticket is already built on this branch, so only resolve the merge. " +
+			"For what the branch intends:\n\n" + builderPrompt(j.t),
+	})
+	j.record(ctx, res)
+	if err != nil {
+		return res, err //nolint:wrapcheck // the caller says what the turn was for
 	}
-	return nil
+	return j.awaitAnswers(ctx, res, false)
+}
+
+// unmergedPrompt is the second resolve turn's, for the files the first left.
+func unmergedPrompt(base string, left []string) string {
+	return fmt.Sprintf("The merge of %s into your branch is not finished: git still lists these files as unmerged: %s. "+
+		"Resolve each, leaving no conflict markers, git add it, make sure the tests pass, and commit the merge. "+
+		"Keep it a merge commit: never rebase, reset or force push. End with your afm-report block.",
+		base, list(left))
 }
 
 func resolvePrompt(base string, conflicts []string) string {
