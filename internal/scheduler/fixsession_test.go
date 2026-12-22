@@ -15,6 +15,7 @@ import (
 	"github.com/DesiPwr/agenticforeman/internal/plan"
 	"github.com/DesiPwr/agenticforeman/internal/review"
 	"github.com/DesiPwr/agenticforeman/internal/runtime"
+	"github.com/DesiPwr/agenticforeman/internal/store"
 )
 
 // gateAgents run the real review gate's turns: the builder's go to the
@@ -170,6 +171,42 @@ func TestAFixRoundWithNoRecordedSessionStartsAFreshBuilderBeforeTheRunEnds(t *te
 	}
 	if got := s.builderSessions(ctx, r.runID)["DEV-1"]; got != "sess-DEV-1" {
 		t.Errorf("recorded builder session = %q; want the fresh builder's", got)
+	}
+	if got := r.ticket(t, "DEV-1"); got.State != StateDone {
+		t.Errorf("DEV-1 = %q (%s); want done", got.State, got.Waits)
+	}
+}
+
+// A worker's builder session is recorded in the run but lives on the
+// worker's machine, so the conductor's fix round cannot resume it.
+func TestAFixRoundOnAWorkerBuiltTicketStartsAFreshBuilder(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	r := newRig(t, "DEV-1")
+	worker := &fakeRemote{t: t, builds: map[string]workerBuild{"naresh-1": func(RemoteBuild) workerSays {
+		if err := r.store.SaveSession(ctx, store.Session{ID: "sess-on-the-worker", RunID: r.runID, TicketKey: "DEV-1",
+			Role: "builder", Runtime: "claude"}); err != nil {
+			t.Error(err)
+		}
+		return workerSays{res: RemoteResult{Done: true}}
+	}}}
+	s := r.scheduler(t, 1)
+	s.d.Placement, s.d.Remote = &placeOn{machines: []string{"naresh-1"}}, worker
+	s.d.Gate = newRepoGate(t, r)
+	if err := finish(t, runAsync(ctx, s)); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if got := worker.machines(); len(got) != 1 {
+		t.Fatalf("workers asked = %v; want naresh-1 once", got)
+	}
+	if rs := r.builder.resumes; len(rs) != 0 {
+		t.Errorf("the conductor resumed session %q; want none", rs[0].SessionID)
+	}
+	if n := len(r.builder.starts); n != 1 {
+		t.Fatalf("the conductor started %d builders; want one for the findings", n)
+	}
+	if p := r.builder.starts[0].Prompt; !strings.Contains(p, "nil map write") {
+		t.Errorf("fresh builder's prompt = %q; want the findings", p)
 	}
 	if got := r.ticket(t, "DEV-1"); got.State != StateDone {
 		t.Errorf("DEV-1 = %q (%s); want done", got.State, got.Waits)

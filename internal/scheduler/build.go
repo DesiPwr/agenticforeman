@@ -250,7 +250,9 @@ func (j *job) steps(ctx context.Context) (github.PR, error) {
 func (j *job) buildStep(ctx context.Context) error {
 	if p := j.prev; p != nil && p.reviewNext {
 		j.s.log.Info("the ticket's next step is its review, so no builder starts", "ticket", j.t.Key)
-		j.summary = p.summary
+		// The stalled job's own session, never one looked up in the
+		// store, which also holds sessions that live on workers.
+		j.summary, j.session = p.summary, p.session
 		return nil
 	}
 	j.step(ctx, store.StepBuild)
@@ -311,8 +313,6 @@ func (j *job) gate(ctx context.Context) error {
 	}
 	// Every review round judges the criteria as the tracker has them now.
 	j.readTicket(ctx)
-	// A retry that goes straight to review ran no builder turn of its own.
-	j.session = cmp.Or(j.session, s.builderSessions(ctx, s.cfg.RunID)[j.t.Key])
 	outcome, err := lane.Gate.Run(ctx, review.Input{
 		Key: j.t.Key, Criteria: tracker.Criteria(j.t.Description), Dir: j.sb.Dir, BuilderSession: j.session,
 		Base: lane.Base, Env: sandboxEnv(j.sb), Stack: stackBrief(j.sb), Slots: s.scale,
