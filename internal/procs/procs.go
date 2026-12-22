@@ -100,11 +100,15 @@ func within(path, dir string) bool {
 // within grace. It returns once the group has ended, or an error if it
 // would not.
 func Stop(ctx context.Context, pgid int, grace time.Duration) error {
-	if err := signalGroup(pgid, syscall.SIGTERM); err != nil {
-		return err
-	}
+	// A group already asked to end may hold only an ended child not yet
+	// reaped, which macOS refuses a signal to (EPERM): whether it ends
+	// decides, not the signal.
+	serr := signalGroup(pgid, syscall.SIGTERM)
 	if groupEnded(ctx, pgid, grace) {
 		return nil
+	}
+	if serr != nil {
+		return serr
 	}
 	if err := signalGroup(pgid, syscall.SIGKILL); err != nil {
 		return err

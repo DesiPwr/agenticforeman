@@ -41,11 +41,24 @@ func withChecks(ctx context.Context, st *store.Store, runID int64, c runChecks, 
 		sandbox.StopLeftoverChecks(ctx, c.docker, log)
 	}
 	r, err := checkrun.New(ctx, st, checkrun.Config{RunID: runID, Disk: c.disk, Log: log, Groups: st, Skip: onWorker(st),
-		Timeout: c.timeout, Admit: c.admit})
+		Timeout: c.timeout, Admit: c.admit, Held: operatorHeld(st, runID, log)})
 	if err != nil {
 		return err //nolint:wrapcheck // checkrun errors say what failed
 	}
 	return alongside(ctx, r.Run, build)
+}
+
+// operatorHeld is the check runner's Held: an operator's afm hold the run
+// has taken holds the ticket's checks until afm resume. A hold that cannot
+// be read holds nothing, so a store hiccup never stops a check.
+func operatorHeld(st *store.Store, runID int64, log *slog.Logger) func(ctx context.Context, key string) (string, bool) {
+	return func(ctx context.Context, key string) (string, bool) {
+		h, held, err := scheduler.OperatorHold(ctx, st, runID, key)
+		if err != nil && log != nil {
+			log.Warn("read the operator's hold of a ticket", "ticket", key, "err", err)
+		}
+		return h.By, held
+	}
 }
 
 // gateCheckTimeout is g's check timeout as the run's settings last set it,

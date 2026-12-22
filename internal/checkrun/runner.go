@@ -66,6 +66,10 @@ type Config struct {
 	// check queue admits it, before its timeout starts, and is told what
 	// it ran.
 	Admit sandbox.Admitter
+	// Held, when set, says whether an operator's afm hold holds the ticket
+	// now, and who held it. A held ticket's checks are stopped and its new
+	// requests refused.
+	Held func(ctx context.Context, key string) (by string, held bool)
 }
 
 // From is who a result sent to an inbox comes from.
@@ -138,17 +142,33 @@ func (r *Runner) handle(ctx context.Context, e store.Event) {
 		r.cfg.Log.Warn("read check request", "event", e.ID, "err", err)
 		return
 	}
-	res := r.execute(ctx, e.ID, e.Subject, q)
+	res := r.run(ctx, e, q)
 	res.Request, res.By = e.ID, q.By
 	r.record(ctx, e.Subject, EventFinished, res)
 	r.deliver(ctx, e.Subject, q, res)
+}
+
+// run runs the request's check unless the operator holds its ticket, and
+// stops it if they hold it while it runs.
+func (r *Runner) run(ctx context.Context, e store.Event, q Request) Result {
+	if by, held := r.held(ctx, e.Subject); held {
+		return r.refuseHeld(ctx, e, q, by)
+	}
+	hctx, stop := r.untilHeld(ctx, e.Subject)
+	res := r.execute(hctx, e.ID, e.Subject, q)
+	stop()
+	if by, held := heldStopped(hctx); held {
+		r.cancelHeld(ctx, e.Subject, e.ID, res.Name, by)
+		res.Passed, res.Output = false, heldOutput(e.Subject, by, true, res.Output)
+	}
+	return res
 }
 
 // execute runs the request's check, or says why it could not.
 func (r *Runner) execute(ctx context.Context, id int64, key string, q Request) Result {
 	start := r.cfg.Now()
 	failed := func(err error) Result {
-		return Result{Name: cmp.Or(q.Check, "test "+q.Test), Output: err.Error(), At: start}
+		return Result{Name: requestName(q), Output: err.Error(), At: start}
 	}
 	set, err := r.set(ctx, key)
 	if err != nil {
