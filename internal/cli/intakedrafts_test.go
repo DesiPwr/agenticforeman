@@ -32,7 +32,7 @@ func (b *apiBackend) CreateIntakeTickets(_ context.Context, id int64, o api.Crea
 // creation is two tickets created and D3 dropped; with empty set, D2 is
 // also created but held.
 func (b *apiBackend) creation() api.CreateResult {
-	r := api.CreateResult{Epic: "BILL-1", Created: []string{"BILL-2", "BILL-3"}, Plan: `afm plan --project "BILL-1" --team BILL`,
+	r := api.CreateResult{Epic: "BILL-1", Created: []string{"BILL-2", "BILL-3"}, Unassigned: []string{"BILL-2 was left unassigned"}, Plan: `afm plan --project "BILL-1" --team BILL`,
 		Drafts: []api.Draft{{ID: "D1", Summary: "Totals API", State: api.DraftCreated, Ticket: "BILL-2"}, {ID: "D3", State: api.DraftDropped}}}
 	if b.empty {
 		held := api.Draft{ID: "D2", Summary: "Show totals", State: api.DraftHeld, Ticket: "BILL-3", Problem: "BILL-3 was created but the tracker shows no acceptance criteria on it"}
@@ -68,7 +68,7 @@ func TestIntakeDraftsCommands(t *testing.T) {
 		out  []string
 	}{
 		{[]string{"intake", "drafts", "4"}, "drafts 4", []string{"D1", "created", "BILL-2", "Totals API", "D2", "draft", "prd@v1#4.s2, prd@v1#4.s3"}},
-		{[]string{"intake", "drafts", "approve", "4"}, "approve intake 4 naresh  ", []string{"Created 2 tickets under BILL-1", "BILL-2  Totals API", "Dropped: D3", `afm plan --project "BILL-1" --team BILL`}},
+		{[]string{"intake", "drafts", "approve", "4"}, "approve intake 4 naresh  ", []string{"Created 2 tickets under BILL-1", "BILL-2  Totals API", "Dropped: D3", "BILL-2 was left unassigned", `afm plan --project "BILL-1" --team BILL`}},
 		{[]string{"intake", "drafts", "approve", "4", "--team", "DEV", "--pack", "/p"}, "approve intake 4 naresh DEV /p", []string{"Created 2 tickets"}},
 		{[]string{"intake", "drafts", "approve", "4", "D2"}, "decide 4 D2 approve   naresh", []string{"D2 approve"}},
 		{[]string{"intake", "drafts", "drop", "4", "D3"}, "decide 4 D3 drop   naresh", []string{"D3 drop"}},

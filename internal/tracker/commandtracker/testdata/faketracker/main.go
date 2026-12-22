@@ -155,6 +155,7 @@ func notFound(key string) map[string]any {
 
 type args struct {
 	Key          string   `json:"key"`
+	Assignee     string   `json:"assignee"`
 	Keys         string   `json:"keys"`
 	Body         string   `json:"body"`
 	Target       string   `json:"target"`
@@ -223,6 +224,15 @@ func handle(st *state, req request) (any, bool) {
 		}
 		st.Tickets = append(st.Tickets, made)
 		return map[string]any{"key": key}, true
+	case "assign":
+		if os.Getenv("FAKE_MODE") != "noassign" {
+			t := st.find(a.Key)
+			if t == nil {
+				return notFound(a.Key), false
+			}
+			t.Assignee = &a.Assignee
+			return map[string]any{}, true
+		}
 	case "set_criteria":
 		if os.Getenv("FAKE_MODE") != "nocriteria" {
 			return setCriteria(st, a)

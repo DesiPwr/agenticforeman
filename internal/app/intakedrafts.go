@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 
 	"github.com/DesiPwr/agenticforeman/internal/api"
 	"github.com/DesiPwr/agenticforeman/internal/drafts"
@@ -91,8 +92,10 @@ func (b *backend) CreateIntakeTickets(ctx context.Context, id int64, o api.Creat
 
 // createLocked creates, links and reads back the intake's approved drafts
 // in its epic, keeping what was created even when a later one fails, and
-// with it each clause's ticket in the ledger. draftMu is held.
-func (b *backend) createLocked(ctx context.Context, id int64, o api.CreateOptions) (api.CreateResult, error) {
+// with it each clause's ticket in the ledger. only, when given, names the
+// drafts to create, leaving the others as they are. A new version's tickets
+// go under the epic and to its assignee. draftMu is held.
+func (b *backend) createLocked(ctx context.Context, id int64, o api.CreateOptions, only ...string) (api.CreateResult, error) {
 	doc, err := b.st.GetIntake(ctx, id)
 	if err != nil {
 		return api.CreateResult{}, apiErr(err)
@@ -100,6 +103,9 @@ func (b *backend) createLocked(ctx context.Context, id int64, o api.CreateOption
 	ds, err := b.loadDrafts(ctx, id)
 	if err != nil {
 		return api.CreateResult{}, err
+	}
+	if len(only) > 0 {
+		ds = slices.DeleteFunc(ds, func(d drafts.Draft) bool { return !slices.Contains(only, d.ID) })
 	}
 	p, err := b.packOf(ctx, o.Pack)
 	if err != nil {
@@ -115,7 +121,16 @@ func (b *backend) createLocked(ctx context.Context, id int64, o api.CreateOption
 	if err != nil {
 		return api.CreateResult{}, fmt.Errorf("create the tickets of intake %d: open the tracker: %w", id, err)
 	}
+	var place placement
+	if doc.DeltaFrom != "" {
+		place = underEpic(ctx, tr, doc.Epic)
+		target.Parent = place.ticket.Key
+	}
 	out, createErr := drafts.Create(ctx, tr, target, ds)
+	var unassigned []string
+	if doc.DeltaFrom != "" {
+		unassigned = place.assignNew(ctx, tr, ds, out)
+	}
 	// Creating is no decision: who last decided on each draft is kept.
 	if err := b.putDrafts(ctx, id, out, ""); err != nil {
 		return api.CreateResult{}, errors.Join(createErr, err)
@@ -126,7 +141,9 @@ func (b *backend) createLocked(ctx context.Context, id int64, o api.CreateOption
 	for _, d := range drafts.Held(out) {
 		b.cfg.Log.Warn("intake ticket held: its read-back failed", "intake", id, "draft", d.ID, "ticket", d.Ticket, "problem", d.Problem)
 	}
-	return result(doc.Epic, target, out, o.By), nil
+	res := result(doc.Epic, target, out, o.By)
+	res.Unassigned = unassigned
+	return res, nil
 }
 
 func (b *backend) creator(p pack.Pack) (drafts.Tracker, error) {

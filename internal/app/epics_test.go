@@ -213,7 +213,8 @@ func TestANewVersionEditsAnUnstartedTicketAndAddsOneForABuiltOne(t *testing.T) {
 	}
 
 	a := f.approveAll(t)
-	if a.Approved != 2 || !slices.Equal(a.Created, []string{"SHOP-3"}) || len(a.Problems) != 0 {
+	// The file tracker has no epic ticket, so the new one is reported unassigned.
+	if a.Approved != 2 || !slices.Equal(a.Created, []string{"SHOP-3"}) || len(a.Problems) != 1 || !strings.Contains(a.Problems[0], "unassigned") {
 		t.Fatalf("approval = %+v; want the follow-up created as SHOP-3", a)
 	}
 	ctx := context.Background()
@@ -326,18 +327,18 @@ func TestApprovingOneChangeForANewClause(t *testing.T) {
 	}
 	id := e.Changes[0].ID
 	a, err := f.b.ApproveEpicChange(ctx, shopEpic, id, "ann")
-	if err != nil || a.Approved != 1 || len(a.Problems) != 0 {
+	if err != nil || a.Approved != 1 || len(a.Problems) != 1 || !strings.Contains(a.Problems[0], "unassigned") {
 		t.Fatalf("ApproveEpicChange = %+v, %v; want it approved", a, err)
 	}
 	e = f.epic(t)
-	var waiting []string
+	var created []string
 	for _, d := range e.Drafts {
-		if d.State == api.DraftWaiting {
-			waiting = append(waiting, d.Summary)
+		if d.Ticket == "SHOP-3" {
+			created = append(created, d.Summary)
 		}
 	}
-	if len(e.Changes) != 0 || len(waiting) != 1 || !strings.Contains(waiting[0], "#3.s1") {
-		t.Errorf("after approval changes %+v, waiting drafts %q; want a draft carrying the new clause", e.Changes, waiting)
+	if len(e.Changes) != 0 || !slices.Equal(a.Created, []string{"SHOP-3"}) || len(created) != 1 || !strings.Contains(created[0], "#3.s1") {
+		t.Errorf("after approval %+v, changes %+v, created %q; want a ticket carrying the new clause", a, e.Changes, created)
 	}
 	if _, err := f.b.ApproveEpicChange(ctx, shopEpic, id, "ann"); err == nil {
 		t.Error("approving a change that is not waiting was allowed")

@@ -191,6 +191,13 @@ func (fc *feedReads) dress(ctx context.Context, fi *api.FeedItem, it api.InboxIt
 		fi.Options = []api.FeedOption{gcOption()}
 	case api.InboxDocument:
 		fi.Why = "a followed requirements document changed; its intake page takes it in"
+		if v := it.Version; v != nil && v.From != "" {
+			fi.Why = "a new version changed requirements; nothing moves in the tracker until a person decides"
+			fi.Options = []api.FeedOption{
+				{ID: "approve", Label: "Approve", Recommended: true, Why: "does what the report recommends", Undo: true},
+				{ID: "dismiss", Label: "Dismiss", Text: api.TextRequired, Undo: true},
+			}
+		}
 	case api.InboxBaseRed, api.InboxBaseCancelled:
 		fi.Why = "pull requests merging into " + it.Subject + " wait until its CI is green again"
 	case api.InboxGitHubLimit:

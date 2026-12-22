@@ -8,8 +8,12 @@ import (
 	"testing"
 
 	"github.com/DesiPwr/agenticforeman/internal/api"
+	"github.com/DesiPwr/agenticforeman/internal/drafts"
+	"github.com/DesiPwr/agenticforeman/internal/pack"
 	"github.com/DesiPwr/agenticforeman/internal/scheduler"
 	"github.com/DesiPwr/agenticforeman/internal/store"
+	"github.com/DesiPwr/agenticforeman/internal/tracker"
+	"github.com/DesiPwr/agenticforeman/internal/tracker/filetracker"
 )
 
 const (
@@ -20,7 +24,7 @@ const (
 // deltaFixture keeps prd-billing v1.3, BILL-12 carrying 4.2.1 and BILL-13
 // carrying 4.2.2, both built and merged in a finished run, BILL-12's
 // builder session recorded; its tracker is a fake.
-func deltaFixture(t *testing.T) (*backend, store.Run, *fakeMover) {
+func deltaFixture(t *testing.T) (*backend, *fakeMover) {
 	t.Helper()
 	b := intakeBackend(t)
 	ctx := context.Background()
@@ -43,16 +47,22 @@ func deltaFixture(t *testing.T) (*backend, store.Run, *fakeMover) {
 	}
 	tr := &fakeMover{status: map[string]string{"BILL-12": "Done", "BILL-13": "Done"}}
 	b.cfg.Queue = func() (ticketQueue, error) { return tr, nil }
-	return b, run, tr
+	ed := &fakeEditor{tickets: map[string]tracker.Ticket{}}
+	b.cfg.Editor = func() (ticketEditor, error) { return ed, nil }
+	created, err := filetracker.New(t.TempDir(), filetracker.Config{Prefix: "BILL", Statuses: []string{"Todo", "Done"}, Done: []string{"Done"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.cfg.Creator = func(pack.Pack) (drafts.Tracker, error) { return created, nil }
+	return b, tr
 }
 
 // One reworded clause: one proposed edit, to BILL-12 which carries it and
 // to no other ticket; BILL-13's unchanged clause keeps its ledger entry;
-// BILL-12, already built, goes back to planning with its builder told what
-// changed.
+// BILL-12, already built, is not moved, and the report asks for a new ticket.
 func TestIntakeDeltaRewordedClause(t *testing.T) {
 	t.Parallel()
-	b, run, tr := deltaFixture(t)
+	b, tr := deltaFixture(t)
 	ctx := context.Background()
 	d, err := b.Intake(ctx, api.IntakeRequest{Name: "prd-billing", Epic: "DEV-10", Format: "markdown", Text: billing14,
 		DeltaFrom: "v1.3", By: "ann"})
@@ -70,15 +80,14 @@ func TestIntakeDeltaRewordedClause(t *testing.T) {
 		ps[0].NewText != "The total is the sum of lines, less discounts." {
 		t.Errorf("proposals = %+v, want one edit to BILL-12", ps)
 	}
-	if want := []api.SentBack{{Ticket: "BILL-12", Run: run.ID, Clauses: []string{"prd-billing@v1.3#4.2.1.s1"}}}; !slices.EqualFunc(d.Delta.SentBack, want, sameSentBack) {
-		t.Errorf("sent back = %+v, want %+v", d.Delta.SentBack, want)
+	if got, want := reportLines(*d.Delta), []string{"4.2.1 new ticket BILL-12"}; !slices.Equal(got, want) {
+		t.Errorf("report = %q, want %q", got, want)
 	}
-	if want := []string{"BILL-12 to Todo"}; !slices.Equal(tr.moves, want) {
-		t.Errorf("tracker moves = %q, want %q", tr.moves, want)
+	if len(tr.moves)+len(tr.comments) != 0 {
+		t.Errorf("tracker moves = %q, comments = %q; want none", tr.moves, tr.comments)
 	}
-	checkClauseResume(t, b.st, run.ID)
-	if rs, _ := b.st.ListResumes(ctx, "BILL-13"); len(rs) != 0 {
-		t.Errorf("BILL-13 resumes = %+v, want none: its clause did not change", rs)
+	if rs, _ := b.st.ListResumes(ctx, "BILL-12"); len(rs) != 0 {
+		t.Errorf("BILL-12 resumes = %+v, want none", rs)
 	}
 	held, err := staleHeld(ctx, b.st, []string{"BILL-12", "BILL-13"})
 	if err != nil || len(held) != 1 || !strings.Contains(held["BILL-12"], "prd-billing@v1.3#4.2.1.s1") {
@@ -88,29 +97,6 @@ func TestIntakeDeltaRewordedClause(t *testing.T) {
 	if err != nil || len(cs) != 2 || len(cs[0].Ledger) != 0 ||
 		!slices.Equal(cs[1].Ledger, []api.LedgerEntry{{Clause: "prd-billing@v1.4#4.2.2.s1", Ticket: "BILL-13", State: "carried"}}) {
 		t.Errorf("v1.4 clauses = %+v, %v; want only 4.2.2 carried, by BILL-13", cs, err)
-	}
-}
-
-func sameSentBack(a, b api.SentBack) bool {
-	return a.Ticket == b.Ticket && a.Run == b.Run && a.Error == b.Error && slices.Equal(a.Clauses, b.Clauses)
-}
-
-// checkClauseResume checks BILL-12's one resume tells its builder which
-// clause changed, from what to what, into its builder's session.
-func checkClauseResume(t *testing.T, st *store.Store, runID int64) {
-	t.Helper()
-	rs, err := st.ListResumes(context.Background(), "BILL-12")
-	if err != nil || len(rs) != 1 {
-		t.Fatalf("resumes = %+v, %v; want one", rs, err)
-	}
-	r := rs[0]
-	if r.RunID != runID || r.Session != "sess-12" || r.By != "ann" || r.PR != 70 || !strings.Contains(r.Reason, "prd-billing v1.4") {
-		t.Errorf("resume = %+v", r)
-	}
-	for _, want := range []string{"prd-billing@v1.3#4.2.1.s1", "Was: The total is the sum of lines.", "Now: The total is the sum of lines, less discounts."} {
-		if !strings.Contains(r.Note, want) {
-			t.Errorf("note lacks %q:\n%s", want, r.Note)
-		}
 	}
 }
 
@@ -137,7 +123,7 @@ func TestIntakeDeltaInheritsTheRepo(t *testing.T) {
 
 func TestIntakeDeltaRefusals(t *testing.T) {
 	t.Parallel()
-	b, _, _ := deltaFixture(t)
+	b, _ := deltaFixture(t)
 	ctx := context.Background()
 	r := api.IntakeRequest{Name: "prd-billing", Epic: "DEV-10", Format: "markdown", Text: billing14, DeltaFrom: "1.2"}
 	if _, err := b.Intake(ctx, r); !errors.Is(err, api.ErrNotFound) {
@@ -153,27 +139,9 @@ func TestIntakeDeltaRefusals(t *testing.T) {
 	}
 }
 
-// A tracker that cannot be opened leaves the ticket where it was and says
-// so in the answer; the delta is kept.
-func TestIntakeDeltaSaysWhenATicketCouldNotBeSentBack(t *testing.T) {
-	t.Parallel()
-	b, _, _ := deltaFixture(t)
-	b.cfg.Queue = func() (ticketQueue, error) { return nil, errors.New("no tracker") }
-	d, err := b.Intake(context.Background(), api.IntakeRequest{Name: "prd-billing", Epic: "DEV-10", Format: "markdown", Text: billing14, DeltaFrom: "1.3"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(d.Delta.SentBack) != 1 || !strings.Contains(d.Delta.SentBack[0].Error, "no tracker") {
-		t.Errorf("sent back = %+v, want BILL-12 with the tracker's error", d.Delta.SentBack)
-	}
-	if rs, _ := b.st.ListResumes(context.Background(), "BILL-12"); len(rs) != 0 {
-		t.Errorf("resumes = %+v, want none when the tracker did not move", rs)
-	}
-}
-
 func TestApproveProposalThroughTheBackend(t *testing.T) {
 	t.Parallel()
-	b, _, _ := deltaFixture(t)
+	b, _ := deltaFixture(t)
 	ctx := context.Background()
 	d, err := b.Intake(ctx, api.IntakeRequest{Name: "prd-billing", Epic: "DEV-10", Format: "markdown", Text: billing14, DeltaFrom: "1.3"})
 	if err != nil {
@@ -206,7 +174,7 @@ func TestApproveProposalThroughTheBackend(t *testing.T) {
 // in fresh has none.
 func TestIntakeDeltaReadsBack(t *testing.T) {
 	t.Parallel()
-	b, _, _ := deltaFixture(t)
+	b, _ := deltaFixture(t)
 	ctx := context.Background()
 	d, err := b.Intake(ctx, api.IntakeRequest{Name: "prd-billing", Epic: "DEV-10", Format: "markdown", Text: billing14, DeltaFrom: "1.3", By: "ann"})
 	if err != nil {
@@ -222,8 +190,8 @@ func TestIntakeDeltaReadsBack(t *testing.T) {
 	if c := got.Changed[0]; c.Old.ID != "prd-billing@v1.3#4.2.1.s1" || c.New.ID != "prd-billing@v1.4#4.2.1.s1" {
 		t.Errorf("changed = %+v", c)
 	}
-	if len(got.Proposals) != 1 || got.Proposals[0].Ticket != "BILL-12" || got.SentBack == nil {
-		t.Errorf("proposals = %+v, sent back = %+v", got.Proposals, got.SentBack)
+	if len(got.Proposals) != 1 || got.Proposals[0].Ticket != "BILL-12" || len(got.Report) != 1 {
+		t.Errorf("proposals = %+v, report = %+v", got.Proposals, got.Report)
 	}
 	docs, err := b.IntakeDocs(ctx)
 	if err != nil {

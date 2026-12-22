@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -55,6 +56,16 @@ func (b *backend) TakeFeedOption(ctx context.Context, it api.FeedItem, option, t
 		return b.takeMachineSlots(ctx, it, option, by)
 	case inboxStaleImage:
 		return b.rebuildImage(ctx, it)
+	case api.InboxDocument:
+		news, err := b.followItems(ctx)
+		if err != nil {
+			return "", err
+		}
+		i := slices.IndexFunc(news, func(n api.InboxItem) bool { return api.FeedID(n) == it.ID })
+		if i < 0 || news[i].Intake == 0 {
+			return "", fmt.Errorf("feed item %q is not a new version waiting: %w", it.ID, api.ErrNotFound)
+		}
+		return b.decideVersion(ctx, news[i].Intake, option, text, by)
 	}
 	return "", fmt.Errorf("a %s item takes no option here: %w", it.Kind, api.ErrInvalid)
 }

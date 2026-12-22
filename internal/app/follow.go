@@ -334,8 +334,8 @@ func (b *backend) followItems(ctx context.Context) ([]api.InboxItem, error) {
 
 // versionNews is what a version taken in from a followed document
 // brought, and whether it still needs a person: its review at work or
-// failed, a question open, a proposal undecided or, taken in whole, not
-// drafted yet.
+// failed, a question open, a proposal undecided, a report that proposes
+// nothing not seen yet or, taken in whole, not drafted yet.
 func (b *backend) versionNews(ctx context.Context, id int64) (api.VersionNews, bool, error) {
 	st, err := b.IntakeStatus(ctx, id)
 	if err != nil {
@@ -370,7 +370,13 @@ func (b *backend) versionNews(ctx context.Context, id int64) (api.VersionNews, b
 			v.Tickets++
 		}
 	}
-	return v, v.Stage != "" || v.Questions > 0 || pending > 0, nil
+	v.Report = dl.Report
+	_, decided, err := b.versionRecord(ctx, id)
+	if err != nil {
+		return api.VersionNews{}, false, err
+	}
+	unseen := len(dl.Proposals) == 0 && len(dl.Report) > 0 && !decided
+	return v, v.Stage != "" || v.Questions > 0 || pending > 0 || unseen, nil
 }
 
 // newsText says what a new version brought and where to see it.
@@ -391,7 +397,43 @@ func newsText(id int64, v api.VersionNews) string {
 	case api.IntakeFailed:
 		parts = append(parts, "review failed")
 	}
-	return strings.Join(parts, "; ") + fmt.Sprintf(". See it with afm intake show %d and afm intake status %d; %s.", id, id, see)
+	return strings.Join(parts, "; ") + fmt.Sprintf(". See it with afm intake show %d and afm intake status %d; %s.", id, id, see) +
+		reportText(v.Report)
+}
+
+// decideVersion is a person's one decision on a new version: approve does
+// what its report recommends, dismiss closes every change with their reason.
+func (b *backend) decideVersion(ctx context.Context, id int64, option, reason, by string) (string, error) {
+	d, err := b.st.GetIntake(ctx, id)
+	if err != nil {
+		return "", apiErr(err)
+	}
+	switch option {
+	case "approve":
+		return b.approveVersion(ctx, d, by)
+	case "dismiss":
+		if _, err := b.dismissDoc(ctx, d, by, reason); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("dismissed %s v%s: %s", d.Name, d.Version, reason), nil
+	}
+	return "", fmt.Errorf("a new version takes approve or dismiss, not %q: %w", option, api.ErrInvalid)
+}
+
+// approveVersion approves every open change of d and says what came of it.
+func (b *backend) approveVersion(ctx context.Context, d store.IntakeDoc, by string) (string, error) {
+	a, err := b.approveDoc(ctx, d, by)
+	if err != nil {
+		return "", err
+	}
+	said := fmt.Sprintf("approved %s v%s", d.Name, d.Version)
+	if len(a.created) > 0 {
+		said += ", creating " + strings.Join(a.created, ", ")
+	}
+	if rest := append(a.problems, a.notes...); len(rest) > 0 {
+		said += ": " + strings.Join(rest, "; ")
+	}
+	return said, nil
 }
 
 // count is n with the noun that fits it.

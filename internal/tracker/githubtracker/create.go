@@ -163,6 +163,12 @@ func (t *Tracker) assignOwner(ctx context.Context, tk tracker.Ticket, parent str
 	if err != nil {
 		return tk, err
 	}
+	return t.assign(ctx, tk, owner)
+}
+
+// assign assigns tk to owner and returns it as read back; tk as it was when
+// assigning fails.
+func (t *Tracker) assign(ctx context.Context, tk tracker.Ticket, owner string) (tracker.Ticket, error) {
 	n, err := t.Number(tk.Key)
 	if err != nil {
 		return tk, err

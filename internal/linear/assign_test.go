@@ -2,6 +2,7 @@ package linear
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -117,6 +118,37 @@ func TestFileQuestionKeepsATicketItCannotAssign(t *testing.T) {
 				t.Errorf("FileQuestion = %+v, want DEV-1 kept, unassigned", got)
 			}
 			checkMadeOnce(t, f.ops())
+		})
+	}
+}
+
+// TestAssignAs gives a ticket the assignee of another, and only the
+// assignee: whoever created an unassigned ticket does not own it.
+func TestAssignAs(t *testing.T) {
+	cases := map[string]struct {
+		from, want string
+		err        error
+	}{
+		"its assignee":   {from: `{"id":"u-ann","name":"ann"}`, want: "ann"},
+		"a creator only": {from: `null`, err: tracker.ErrNoAssignee},
+	}
+	for name, tt := range cases {
+		t.Run(name, func(t *testing.T) {
+			r := questionUnder(ownedByNobody)
+			ticket := r["IssueGet"]
+			r["IssueGet"] = func(vars map[string]any) (int, string) {
+				if vars["id"] == "DEV-9" {
+					return http.StatusOK, `{"data":{"issue":{"id":"uuid-9","identifier":"DEV-9","title":"Epic","url":"u",
+						"description":"d","priority":0,"state":{"name":"Todo"},"project":null,"parent":null,
+						"assignee":` + tt.from + `,"labels":{"nodes":[]}}}}`
+				}
+				return ticket(vars)
+			}
+			c, _ := newFake(t, r)
+			got, err := c.AssignAs(context.Background(), "DEV-1", "DEV-9")
+			if !errors.Is(err, tt.err) || got.Assignee != tt.want {
+				t.Fatalf("AssignAs = %q, %v; want %q, %v", got.Assignee, err, tt.want, tt.err)
+			}
 		})
 	}
 }

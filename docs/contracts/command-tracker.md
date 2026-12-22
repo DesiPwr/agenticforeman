@@ -183,6 +183,20 @@ the question still moves to done, which unblocks the ticket.
 {}
 ```
 
+### assign
+
+Assign a ticket to `assignee`, a name as `get` returns it. afm calls it for a ticket it creates
+when a new requirements version brings new work, with the epic's assignee, and reads the ticket
+back. A program without it replies `bad_request`, and afm reports the ticket as left unassigned.
+
+```json
+{"method": "assign", "args": {"key": "J-15", "assignee": "ann"}}
+```
+
+```json
+{}
+```
+
 ### set_criteria
 
 Replace a ticket's acceptance criteria list with `criteria`, in order, wherever the tracker

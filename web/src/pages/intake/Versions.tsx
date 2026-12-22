@@ -45,8 +45,8 @@ const kinds: Record<Proposal["kind"], string> = { edit: "Edit", ticket: "New tic
 const short = (id?: string) => id?.replace(/^.*#/, "") ?? "";
 
 // DeltaSummary is GET /intake/{id}/delta: the clauses changed, added and
-// removed since the version compared with, and the edits and new tickets
-// proposed for them.
+// removed since the version compared with, what afm recommends for each, and
+// the edits and new tickets proposed for them.
 function DeltaSummary({ client, id }: { client: ApiClient; id: number }) {
   const [delta, setDelta] = useState<IntakeDelta>();
   const [error, setError] = useState<string>();
@@ -82,6 +82,18 @@ function DeltaSummary({ client, id }: { client: ApiClient; id: number }) {
         )}
         {delta.added.length > 0 && <Clauses title="Added" clauses={delta.added} />}
         {delta.removed.length > 0 && <Clauses title="Removed" clauses={delta.removed} />}
+        {delta.report.length > 0 && (
+          <Group title="Recommended">
+            {delta.report.map((r) => {
+              const id = (r.new ?? r.old)?.id;
+              return (
+                <li key={id}>
+                  <span className="font-mono">{short(id)}</span> {r.tickets.length > 0 ? r.tickets.join(", ") : "No ticket"}: {r.recommendation}, {r.why}
+                </li>
+              );
+            })}
+          </Group>
+        )}
         {delta.proposals.length > 0 && (
           <div>
             <h3 className="m-0 mb-1 text-sm font-semibold">Proposed</h3>

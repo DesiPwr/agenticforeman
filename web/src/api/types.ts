@@ -742,6 +742,7 @@ export interface VersionNews {
   tickets: number;
   questions: number;
   stage?: string;
+  report?: ClauseReport[];
 }
 
 // FollowRequest is POST /intake/follow: a document in a git working copy
@@ -1335,6 +1336,7 @@ export interface CreateResult {
   created: string[];
   held: Draft[];
   plan: string;
+  unassigned?: string[];
 }
 
 // IntakeDraftResult is what POST /intake/{id}/draft answers: waiting is
@@ -1370,13 +1372,15 @@ export interface Proposal {
 }
 
 // ProposalTracker is what an approval did to its ticket: rewrote its
-// criteria, drafted a follow-up because its work is finished, only
-// commented, or nothing. problem is a failed write or read-back, left for a
-// person.
+// criteria, created a follow-up because its work is started or finished,
+// created a ticket for a new clause, only commented, or nothing. problem is a
+// failed write or read-back, left for a person.
 export interface ProposalTracker {
-  action: "updated" | "follow_up" | "commented" | "none";
+  action: "updated" | "follow_up" | "created" | "commented" | "none";
   status?: string;
   follow_up?: string;
+  created?: string;
+  unassigned?: string;
   drop?: string;
   told?: boolean;
   // description, on an update, says whether the rest of the ticket's
@@ -1394,7 +1398,17 @@ export interface IntakeDelta {
   added: Clause[];
   removed: Clause[];
   proposals: Proposal[];
-  sent_back: { ticket: string; run: number; clauses: string[]; error?: string }[];
+  report: ClauseReport[];
+}
+
+// ClauseReport is one changed, added (no old) or removed (no new) clause,
+// the tickets carrying it and what afm recommends.
+export interface ClauseReport {
+  old?: Clause;
+  new?: Clause;
+  tickets: string[];
+  recommendation: "no work" | "new ticket";
+  why: string;
 }
 
 // EpicStage is where an epic stands, one stage at a time (GET /epics).
