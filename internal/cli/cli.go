@@ -2,8 +2,8 @@
 // client: each is a call on the local API (afm serve), which does the work.
 // Only serve itself, servers (which asks each named server itself), setup,
 // self-update (which must work with no server), pack check, version, help,
-// the hub and hook processes afm starts for its agents, and worker (whose
-// subcommands are not built yet) run alone.
+// the hub and hook processes afm starts for its agents, and worker (a worker
+// machine talks to its conductor, not to a local server) run alone.
 package cli
 
 import (
@@ -79,8 +79,8 @@ Commands that run on their own:
   serve     Run the local API; --pack <dir> runs it with an organisation's pack, --server <name> as named
   servers   List the named servers: whether each is up, its version and its UI address
   pack      Check a pack: afm pack check --pack <dir>
-  worker    Worker machines: join, list, approve, decline, set, remove, link, timings (afm worker -h);
-            not built yet, each says which part builds it
+  worker    Worker machines: run, join, connect, list, approve, decline, set, remove, link, timings
+            (afm worker -h)
   self-update  Install the newest release whose CI passed (works with no server);
             --server <name> updates only that server's binary, on its channel (latest or proven)
   hub       Serve the hub's tools to one agent over MCP on stdio (started by afm)
