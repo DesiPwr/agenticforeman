@@ -125,12 +125,13 @@ afm plan --team ABC --github-repo acme/api --ticket ABC-12
 
 Approve the plan in the UI, or with the command `afm plan` prints, and the run starts.
 
-**5. Follow and merge:**
+**5. Follow and merge.** `afm status` shows what is building, `afm inbox` the questions waiting for
+you, and `afm merge` merges a ticket once it is ready:
 
 ```sh
-afm status          # what is building
-afm inbox           # questions waiting for you
-afm merge ABC-12    # merge once it is ready
+afm status
+afm inbox
+afm merge ABC-12
 ```
 
 ## Learn more
