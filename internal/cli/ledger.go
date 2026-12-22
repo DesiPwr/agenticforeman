@@ -12,7 +12,7 @@ import (
 )
 
 // writeDelta prints what a delta found: the changed, added and removed
-// clauses, the proposals for a person to approve and the tickets sent back.
+// clauses, the proposals for a person to approve and what afm recommends.
 func writeDelta(w io.Writer, d api.IntakeDoc) error {
 	var b strings.Builder
 	dl := d.Delta
@@ -32,14 +32,18 @@ func writeDelta(w io.Writer, d api.IntakeDoc) error {
 			fmt.Fprintf(&b, "  %d  %s\n", p.ID, proposalText(p))
 		}
 	}
-	if len(dl.SentBack) > 0 {
-		b.WriteString("\nSent back to planning:\n")
-		for _, s := range dl.SentBack {
-			if s.Error != "" {
-				fmt.Fprintf(&b, "  %s (built in run %d) not sent back: %s\n", s.Ticket, s.Run, s.Error)
-				continue
+	if len(dl.Report) > 0 {
+		b.WriteString("\nRecommended (nothing has changed in the tracker):\n")
+		for _, r := range dl.Report {
+			c := r.New
+			if c == nil {
+				c = r.Old
 			}
-			fmt.Fprintf(&b, "  %s (built in run %d): %s\n", s.Ticket, s.Run, strings.Join(s.Clauses, ", "))
+			carried := ""
+			if len(r.Tickets) > 0 {
+				carried = " (" + strings.Join(r.Tickets, ", ") + ")"
+			}
+			fmt.Fprintf(&b, "  %s%s: %s, %s\n", c.ID, carried, r.Recommendation, r.Why)
 		}
 	}
 	return say(w, "%s", b.String())
@@ -183,10 +187,15 @@ func trackerLines(p api.Proposal) string {
 			lines = append(lines, fmt.Sprintf("Tried to rewrite %s's criteria in the tracker (%s).", p.Ticket, t.Status))
 		}
 	case api.TrackerFollowUp:
-		lines = append(lines, fmt.Sprintf("%s is finished (%s), so it was not edited: follow-up %s waits for approval: afm intake drafts %d",
-			p.Ticket, t.Status, t.FollowUp, p.Intake))
+		lines = append(lines, fmt.Sprintf("%s is started or finished (%s), so it was not edited.", p.Ticket, t.Status))
 	case api.TrackerCommented:
 		lines = append(lines, fmt.Sprintf("Commented the change on %s.", p.Ticket))
+	}
+	if t.Created != "" {
+		lines = append(lines, fmt.Sprintf("Created %s in the tracker.", t.Created))
+	}
+	if t.Unassigned != "" {
+		lines = append(lines, t.Unassigned)
 	}
 	if t.Drop != "" {
 		lines = append(lines, fmt.Sprintf("Proposed dropping its criterion %q; nothing was deleted.", t.Drop))

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -169,7 +170,7 @@ func (b *backend) ApproveEpic(ctx context.Context, epic, by string) (api.EpicApp
 		}
 		out.Approved += a.approved
 		out.Created = append(out.Created, a.created...)
-		out.Problems = append(out.Problems, a.problems...)
+		out.Problems = append(append(out.Problems, a.problems...), a.notes...)
 		out.Skipped = append(out.Skipped, a.skipped...)
 	}
 	return out, nil
@@ -183,6 +184,9 @@ type docApproval struct {
 	problems []string
 	skipped  []string
 	lines    []string
+	// notes are what was done but a person should still see, such as a
+	// ticket left unassigned.
+	notes []string
 }
 
 // approveDoc approves one version's waiting changes, which may add drafts
@@ -220,6 +224,7 @@ func (b *backend) approveDoc(ctx context.Context, d store.IntakeDoc, by string) 
 		return out, nil
 	}
 	res, err := b.ApproveIntake(ctx, d.ID, api.CreateOptions{By: by})
+	out.notes = append(out.notes, res.Unassigned...)
 	for _, k := range res.Created {
 		if !before[k] {
 			out.created = append(out.created, k)
@@ -232,8 +237,7 @@ func (b *backend) approveDoc(ctx context.Context, d store.IntakeDoc, by string) 
 	return out, nil
 }
 
-// applyChanges approves each change of a version still waiting. A change
-// for a new clause no ticket carries gets a draft of its own to carry it.
+// applyChanges approves each change of a version still waiting.
 func (b *backend) applyChanges(ctx context.Context, d store.IntakeDoc, by string) (docApproval, error) {
 	ps, err := b.st.IntakeProposals(ctx, d.ID)
 	if err != nil {
@@ -259,31 +263,30 @@ func (b *backend) applyChange(ctx context.Context, d store.IntakeDoc, p store.In
 	if err != nil || settled {
 		return
 	}
-	r := api.ApproveRequest{By: by}
-	if p.Ticket == "" {
-		r.Ticket = fmt.Sprintf("N%d", p.ID)
-		if err := b.st.AddIntakeDraft(ctx, d.ID, store.IntakeDraft{ID: r.Ticket,
-			Summary:  fmt.Sprintf("%s, new in %s v%s", p.NewClause, d.Name, d.Version),
-			Criteria: []string{oneLine(p.NewText)}, Clauses: []string{p.NewClause}}); err != nil {
-			out.problems = append(out.problems, fmt.Sprintf("draft a ticket for %s: %v", p.NewClause, err))
-			return
-		}
-	}
-	got, err := b.ApproveProposal(ctx, p.ID, r)
+	got, err := b.ApproveProposal(ctx, p.ID, api.ApproveRequest{By: by})
 	if err != nil {
 		out.problems = append(out.problems, fmt.Sprintf("change %d: %v", p.ID, err))
 		return
 	}
 	out.approved++
 	out.lines = append(out.lines, appliedLine(d, got))
-	if got.Tracker != nil && got.Tracker.Problem != "" {
-		out.problems = append(out.problems, got.Tracker.Problem)
+	t := got.Tracker
+	if t == nil {
+		return
+	}
+	if t.Created != "" {
+		out.created = append(out.created, t.Created)
+	}
+	if t.Unassigned != "" {
+		out.notes = append(out.notes, t.Unassigned)
+	}
+	if t.Problem != "" {
+		out.problems = append(out.problems, t.Problem)
 	}
 }
 
 // ApproveEpicChange approves one change a new version of an epic's
-// document proposes, as approve all would: a change for a new clause no
-// ticket carries gets a draft to carry it. A change of another epic's
+// document proposes, as approve all would. A change of another epic's
 // document wraps ErrNotFound, one decided already ErrConflict.
 func (b *backend) ApproveEpicChange(ctx context.Context, epic string, id int64, by string) (api.EpicApproval, error) {
 	f, err := b.st.FollowByEpic(ctx, epic)
@@ -306,7 +309,8 @@ func (b *backend) ApproveEpicChange(ctx context.Context, epic string, id int64, 
 	}
 	var a docApproval
 	b.applyChange(ctx, d, p, by, &a)
-	return api.EpicApproval{Epic: epic, Approved: a.approved, Problems: a.problems, Skipped: a.skipped}, nil
+	return api.EpicApproval{Epic: epic, Approved: a.approved, Created: a.created, Problems: append(a.problems, a.notes...),
+		Skipped: a.skipped}, nil
 }
 
 // skipSettled closes, as superseded, a new-ticket change whose clause a
@@ -352,12 +356,12 @@ func appliedLine(d store.IntakeDoc, p api.Proposal) string {
 	switch {
 	case action == api.TrackerUpdated:
 		return fmt.Sprintf("Rewrote %s's criteria for %s (%s).", p.Ticket, p.NewClause, doc)
-	case action == api.TrackerFollowUp:
-		return fmt.Sprintf("Drafted follow-up %s to %s for %s (%s).", p.Tracker.FollowUp, p.Ticket, p.NewClause, doc)
+	case action == api.TrackerFollowUp && p.Tracker.Created != "":
+		return fmt.Sprintf("Created %s, a follow-up to %s, for %s (%s).", p.Tracker.Created, p.Ticket, cmp.Or(p.NewClause, p.OldClause), doc)
 	case action == api.TrackerCommented:
 		return fmt.Sprintf("Commented on %s that %s was removed (%s).", p.Ticket, p.OldClause, doc)
-	case p.Kind == intake.ProposeTicket:
-		return fmt.Sprintf("Drafted %s for the new clause %s (%s).", p.Ticket, p.NewClause, doc)
+	case action == api.TrackerCreated:
+		return fmt.Sprintf("Created %s for the new clause %s (%s).", p.Ticket, p.NewClause, doc)
 	}
 	return fmt.Sprintf("Approved change %d for %s (%s).", p.ID, p.Ticket, doc)
 }
@@ -376,7 +380,7 @@ func (b *backend) autoApply(ctx context.Context, id int64) {
 		b.cfg.Log.Error("apply a new version without asking", "intake", id, "err", err)
 		return
 	}
-	a.lines = append(a.lines, a.skipped...)
+	a.lines = append(append(a.lines, a.skipped...), a.notes...)
 	for _, p := range a.problems {
 		a.lines = append(a.lines, "Not applied: "+p)
 	}
@@ -606,12 +610,13 @@ func (b *backend) changeAction(ctx context.Context, p api.Proposal, statuses map
 	switch p.Kind {
 	case intake.ProposeTicket:
 		return api.ChangeNewTicket
-	case intake.ProposeRemove:
-		return api.ChangeRemove
 	}
 	tk := tracker.Ticket{Key: p.Ticket, Status: statuses[p.Ticket]}
 	if st, _, err := b.stageOf(ctx, tk); err == nil && st != notStarted {
 		return api.ChangeNewTicket
+	}
+	if p.Kind == intake.ProposeRemove {
+		return api.ChangeRemove
 	}
 	return api.ChangeEdit
 }

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -186,7 +187,8 @@ func TestFollowTakesInANewVersionAsADelta(t *testing.T) {
 	}
 	it := items[0]
 	want := api.VersionNews{Doc: "lookup", Version: "1.10", From: "1.9", Changed: 1, Added: 1, Edits: 1, Tickets: 1, Questions: 1}
-	if it.Intake != ds[0].ID || it.Version == nil || *it.Version != want {
+	got := withoutReport(t, it, 2)
+	if it.Intake != ds[0].ID || !reflect.DeepEqual(got, want) {
 		t.Errorf("item = %+v %+v; want intake %d with %+v", it, it.Version, ds[0].ID, want)
 	}
 	textHas(t, it.Text, "lookup v1.10", "1 changed, 1 added, 0 removed", "1 proposed edit", "1 proposed new ticket", "1 open question",
@@ -200,6 +202,17 @@ func TestFollowTakesInANewVersionAsADelta(t *testing.T) {
 	if ds, _ := b.IntakeDocs(ctx); len(ds) != 2 || len(agents.reqs) != 1 || len(documentItems(t, b)) != 1 {
 		t.Errorf("a second read made %d intakes, %d turns, %d items; want 2, 1, 1", len(ds), len(agents.reqs), len(documentItems(t, b)))
 	}
+}
+
+// withoutReport is the item's news less its report, which has n clauses.
+func withoutReport(t *testing.T, it api.InboxItem, n int) api.VersionNews {
+	t.Helper()
+	if it.Version == nil || len(it.Version.Report) != n {
+		t.Fatalf("item = %+v %+v; want a report of %d clauses", it, it.Version, n)
+	}
+	got := *it.Version
+	got.Report = nil
+	return got
 }
 
 func TestFollowRecordsAFailedFetch(t *testing.T) {

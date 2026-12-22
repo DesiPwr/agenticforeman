@@ -220,7 +220,7 @@ describe("a new version of an intake's document", () => {
       { id: 1, intake: 5, kind: "edit", ticket: "DEV-40", old_clause: totals.id, new_clause: "prd-billing@v1.4#4.2.1.s1", state: "proposed" },
       { id: 2, intake: 5, kind: "ticket", new_clause: "prd-billing@v1.4#6.s1", new_text: "Invoices are emailed.", state: "proposed" },
     ],
-    sent_back: [],
+    report: [{ old: exports, tickets: ["DEV-41"], recommendation: "no work", why: "no ticket carries it" }],
   };
 
   it("is offered on the latest version's panel, and starts the delta from it", async () => {
@@ -257,6 +257,7 @@ describe("a new version of an intake's document", () => {
     expect(changes).toHaveTextContent("Invoices are emailed.");
     expect(changes).toHaveTextContent("Removed");
     expect(changes).toHaveTextContent("Exports are out of scope.");
+    expect(within(changes).getByRole("list", { name: "Recommended" })).toHaveTextContent("DEV-41: no work, no ticket carries it");
     const proposed = within(changes).getByRole("list", { name: "Proposed changes" });
     expect(within(proposed).getAllByRole("listitem")[0]).toHaveTextContent("Edit DEV-40");
     expect(within(proposed).getAllByRole("listitem")[1]).toHaveTextContent("New ticket for 6.s1");

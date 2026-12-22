@@ -2,32 +2,19 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 
 	"github.com/DesiPwr/agenticforeman/internal/api"
 	"github.com/DesiPwr/agenticforeman/internal/intake"
-	"github.com/DesiPwr/agenticforeman/internal/scheduler"
 	"github.com/DesiPwr/agenticforeman/internal/store"
 )
 
-// EventRequirementChanged is written to the run a ticket was built in when
-// a delta sends it back because a clause it carries changed. Its body is a
-// requirementChanged.
-const EventRequirementChanged = "requirement_changed"
-
-type requirementChanged struct {
-	By      string   `json:"by"`
-	Doc     string   `json:"doc"`
-	Version string   `json:"version"`
-	Clauses []string `json:"clauses"`
-}
-
 // intakeDelta keeps a new version of a document compared with the kept
-// version r names: unchanged clauses keep their ledger entries, only the
-// changed, added and removed ones are drafted into proposals, and each
-// built ticket carrying a changed or removed clause goes back to planning.
+// version r names: unchanged clauses keep their ledger entries, the changed,
+// added and removed ones there may be something to build for are drafted
+// into proposals, and a report says what afm recommends for each. Nothing in
+// the tracker is moved, edited or created: a person decides first.
 func (b *backend) intakeDelta(ctx context.Context, r api.IntakeRequest, sd store.IntakeDoc, upd []intake.Clause,
 	clauses []store.IntakeClause) (api.IntakeDoc, error) {
 	from, err := b.st.IntakeByVersion(ctx, r.Name, intake.Version(r.DeltaFrom))
@@ -42,42 +29,43 @@ func (b *backend) intakeDelta(ctx context.Context, r api.IntakeRequest, sd store
 	if err != nil {
 		return api.IntakeDoc{}, err
 	}
-	marked, err := b.marked(ctx, from.ID)
-	if err != nil {
-		return api.IntakeDoc{}, err
-	}
 	delta := intake.Diff(old, upd)
-	keep := map[string]string{}
+	rest, settled := intake.Settle(r.Name, from.Version, sd.Version, delta, carriers)
+	keep := settled.Keep
 	for _, p := range delta.Unchanged {
 		keep[intake.ClauseID(r.Name, from.Version, p.Old)] = intake.ClauseID(r.Name, sd.Version, p.New)
 	}
-	drafted := keepMarks(r.Name, from.Version, sd.Version, delta, carriers, marked, keep)
+	var carry []store.LedgerEntry
+	for _, c := range settled.Carry {
+		carry = append(carry, store.LedgerEntry{Clause: c.Clause, Ticket: c.Ticket, State: store.LedgerCarried})
+	}
 	var proposals []store.IntakeProposal
-	for _, p := range intake.Draft(r.Name, from.Version, sd.Version, drafted, carriers) {
+	for _, p := range intake.Draft(r.Name, from.Version, sd.Version, rest, carriers) {
 		proposals = append(proposals, store.IntakeProposal{Kind: p.Kind, Ticket: p.Ticket,
 			OldClause: p.OldClause, NewClause: p.NewClause, OldText: p.OldText, NewText: p.NewText})
 	}
-	d, err := b.st.CreateIntakeDelta(ctx, sd, clauses, store.IntakeDelta{From: from.ID, Keep: keep, Proposals: proposals})
+	report := b.deltaReport(ctx, r.Name, from.Version, sd.Version, delta, settled, carriers)
+	d, err := b.st.CreateIntakeDelta(ctx, sd, clauses, store.IntakeDelta{From: from.ID, Keep: keep, Carry: carry, Proposals: proposals})
 	if err != nil {
 		return api.IntakeDoc{}, intakeErr(err)
+	}
+	if err := b.saveReport(ctx, d.ID, report); err != nil {
+		return api.IntakeDoc{}, err
 	}
 	kept, err := b.st.IntakeProposals(ctx, d.ID)
 	if err != nil {
 		return api.IntakeDoc{}, err //nolint:wrapcheck // the store says what it was doing
 	}
-	sent, err := b.sendBack(ctx, r.By, d, kept)
-	if err != nil {
-		return api.IntakeDoc{}, err
-	}
 	out := toIntakeDoc(d)
-	out.Delta = deltaAnswer(r.Name, from.Version, sd.Version, delta, kept, sent)
+	out.Delta = deltaAnswer(r.Name, from.Version, sd.Version, delta, kept)
+	out.Delta.Report = report
 	return out, nil
 }
 
 // IntakeDelta is what the delta that kept intake id found, compared again
-// from the two versions' kept clauses, with its proposals as they stand.
-// Which tickets it sent back is only in the answer to the delta itself.
-// An intake taken in whole, or unknown, wraps ErrNotFound.
+// from the two versions' kept clauses, with its proposals as they stand and
+// its report as it was taken in. An intake taken in whole, or unknown, wraps
+// ErrNotFound.
 func (b *backend) IntakeDelta(ctx context.Context, id int64) (api.IntakeDelta, error) {
 	d, err := b.st.GetIntake(ctx, id)
 	if err != nil {
@@ -102,7 +90,11 @@ func (b *backend) IntakeDelta(ctx context.Context, id int64) (api.IntakeDelta, e
 	if err != nil {
 		return api.IntakeDelta{}, apiErr(err)
 	}
-	return *deltaAnswer(d.Name, from.Version, d.Version, intake.Diff(old, upd), ps, []api.SentBack{}), nil
+	out := deltaAnswer(d.Name, from.Version, d.Version, intake.Diff(old, upd), ps)
+	if out.Report, _, err = b.versionRecord(ctx, id); err != nil {
+		return api.IntakeDelta{}, err
+	}
+	return *out, nil
 }
 
 // keptClauses are a kept document's clauses as intake reads them.
@@ -133,46 +125,12 @@ func (b *backend) carriers(ctx context.Context, id int64) (map[string][]string, 
 	return out, nil
 }
 
-// marked are the clauses of an intake the ledger marks nothing to build or
-// deferred.
-func (b *backend) marked(ctx context.Context, id int64) (map[string]bool, error) {
-	ledger, err := b.st.IntakeLedger(ctx, id)
-	if err != nil {
-		return nil, err //nolint:wrapcheck // the store says what it was doing
-	}
-	out := map[string]bool{}
-	for _, e := range ledger {
-		if e.State == store.LedgerNothing || e.State == store.LedgerDeferred {
-			out[e.Clause] = true
-		}
-	}
-	return out, nil
-}
-
-// keepMarks is d without its changed clauses that no ticket carries, the
-// ledger marks, and whose words changed in form only, each added to keep
-// instead: its mark holds for the new wording, so it moves there and no
-// ticket is proposed for it.
-func keepMarks(name, from, to string, d intake.Delta, carriers map[string][]string, marked map[string]bool, keep map[string]string) intake.Delta {
-	var changed []intake.Pair
-	for _, p := range d.Changed {
-		oldID := intake.ClauseID(name, from, p.Old)
-		if marked[oldID] && len(carriers[oldID]) == 0 && intake.SameInSubstance(p.Old, p.New) {
-			keep[oldID] = intake.ClauseID(name, to, p.New)
-			continue
-		}
-		changed = append(changed, p)
-	}
-	d.Changed = changed
-	return d
-}
-
-func deltaAnswer(name, from, to string, d intake.Delta, ps []store.IntakeProposal, sent []api.SentBack) *api.IntakeDelta {
+func deltaAnswer(name, from, to string, d intake.Delta, ps []store.IntakeProposal) *api.IntakeDelta {
 	clause := func(version string, c intake.Clause) api.Clause {
 		return api.Clause{ID: intake.ClauseID(name, version, c), Requirement: c.Requirement, Sentence: c.Sentence, Label: c.Label, Text: c.Text}
 	}
 	out := &api.IntakeDelta{From: from, Unchanged: len(d.Unchanged), Changed: []api.ClauseChange{}, Added: []api.Clause{}, Removed: []api.Clause{},
-		Proposals: make([]api.Proposal, len(ps)), SentBack: sent}
+		Proposals: make([]api.Proposal, len(ps)), Report: []api.ClauseReport{}}
 	for _, p := range d.Changed {
 		out.Changed = append(out.Changed, api.ClauseChange{Old: clause(from, p.Old), New: clause(to, p.New)})
 	}
@@ -191,87 +149,6 @@ func deltaAnswer(name, from, to string, d intake.Delta, ps []store.IntakeProposa
 func toProposal(p store.IntakeProposal) api.Proposal {
 	return api.Proposal{ID: p.ID, Intake: p.DocID, Kind: p.Kind, Ticket: p.Ticket, OldClause: p.OldClause, NewClause: p.NewClause,
 		OldText: p.OldText, NewText: p.NewText, State: p.State, Reason: p.Reason, DecidedBy: p.DecidedBy, Decided: p.DecidedAt}
-}
-
-// sendBack puts back in the tracker's ready status, with what changed as
-// its builder's instruction, each ticket a proposal edits or removes a
-// clause of that afm already built and merged. The tracker is moved first,
-// so a failed move sends nothing back, and is reported on the ticket.
-func (b *backend) sendBack(ctx context.Context, by string, d store.IntakeDoc, ps []store.IntakeProposal) ([]api.SentBack, error) {
-	changed := changedTickets(ps)
-	out := []api.SentBack{}
-	if len(changed) == 0 {
-		return out, nil
-	}
-	newest, err := b.newestTickets(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var q ticketQueue
-	var qErr error
-	for _, nt := range newest {
-		key := nt.ticket.Key
-		if nt.ticket.State != scheduler.StateDone || changed[key] == nil {
-			continue
-		}
-		sb := api.SentBack{Ticket: key, Run: nt.run.ID}
-		for _, p := range changed[key] {
-			sb.Clauses = append(sb.Clauses, p.OldClause)
-		}
-		if q == nil && qErr == nil {
-			q, qErr = b.cfg.Queue()
-		}
-		if err := b.sendOneBack(ctx, q, qErr, by, d, nt, changed[key]); err != nil {
-			sb.Error = err.Error()
-			b.cfg.Log.Warn("send a ticket back after a requirement changed", "ticket", key, "err", err)
-		}
-		out = append(out, sb)
-	}
-	return out, nil
-}
-
-// changedTickets are the edit and removal proposals by the ticket they change.
-func changedTickets(ps []store.IntakeProposal) map[string][]store.IntakeProposal {
-	out := map[string][]store.IntakeProposal{}
-	for _, p := range ps {
-		if p.Kind == intake.ProposeEdit || p.Kind == intake.ProposeRemove {
-			out[p.Ticket] = append(out[p.Ticket], p)
-		}
-	}
-	return out
-}
-
-func (b *backend) sendOneBack(ctx context.Context, q ticketQueue, qErr error, by string, d store.IntakeDoc, nt done, ps []store.IntakeProposal) error {
-	key := nt.ticket.Key
-	if qErr != nil {
-		return fmt.Errorf("open the tracker: %w", qErr)
-	}
-	session, err := b.builderSession(ctx, nt.run.ID, key)
-	if err != nil {
-		return err
-	}
-	ready := b.cfg.Pack.Statuses.Ready
-	if err := q.MoveTo(ctx, key, ready); err != nil {
-		return fmt.Errorf("move it to %s: %w", ready, err)
-	}
-	doc := fmt.Sprintf("%s v%s", d.Name, d.Version)
-	if err := q.Comment(ctx, key, fmt.Sprintf("A requirement this ticket carries changed in %s; afm sent it back to planning. "+
-		"It is planned again once its criteria match, and its builder is told what changed.", doc)); err != nil {
-		b.cfg.Log.Warn("comment on the ticket sent back", "ticket", key, "err", err)
-	}
-	if _, err := b.st.RequestResume(ctx, store.Resume{RunID: nt.run.ID, TicketKey: key, By: by, Note: changeNote(d, ps),
-		Reason: "requirements it carries changed in " + doc, Session: session, PR: nt.ticket.PR}); err != nil {
-		return err //nolint:wrapcheck // store errors say what failed
-	}
-	ev := requirementChanged{By: by, Doc: d.Name, Version: d.Version}
-	for _, p := range ps {
-		ev.Clauses = append(ev.Clauses, p.OldClause)
-	}
-	body, err := json.Marshal(ev)
-	if err != nil {
-		return fmt.Errorf("record the change: %w", err)
-	}
-	return b.event(ctx, nt.run.ID, EventRequirementChanged, key, string(body))
 }
 
 // changeNote tells a builder which clauses changed under its ticket and how.

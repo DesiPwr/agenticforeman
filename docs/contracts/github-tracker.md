@@ -114,6 +114,7 @@ Every write is read back before it returns nil; one that did not land wraps `tra
 | `Link` related | GitHub has no related link: a comment `Related to #N` on each issue naming the other, each skipped when that issue has it |
 | `Unlink` | `DELETE issues/{to}/dependencies/blocked_by/{from's id}`; for related, deleting each `Related to #N` comment |
 | `FileQuestion` | `tracker.FileQuestion` (create, labelled `question`, under `Parent`; link), then assign |
+| `AssignAs` | `PATCH issues/{n}` with the first assignee of another issue of the same repository, read back; `ErrNoAssignee` when that one has none, its author aside |
 | `FindQuestion` | the oldest open issue labelled `question`, in the milestone when given, whose body has the marker's line. It lists the label rather than searching, as GitHub's search index lags a new issue |
 
 Once `Create` has made the issue, every later failure (the parent not set, a closing move not

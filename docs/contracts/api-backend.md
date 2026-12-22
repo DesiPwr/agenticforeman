@@ -242,15 +242,14 @@ The answer is the `IntakeDoc` with `delta_from` (the version compared with) and 
 | `changed` | `[{old: Clause, new: Clause}]` | the clauses reworded, `[]` when none |
 | `added`, `removed` | `[]Clause` | in the new version only, in the old only |
 | `proposals` | `[]Proposal` | the changes drafted for only the changed, added and removed clauses |
-| `sent_back` | `[{ticket, run, clauses, error?}]` | built tickets sent back to planning |
+| `report` | `[{old?: Clause, new?: Clause, tickets, recommendation, why}]` | each changed, added and removed clause, who carries it, and `no work` or `new ticket` |
 
 Proposals: `edit` for each ticket carrying a changed clause, `ticket` (a new ticket) for a changed
 clause no ticket carries and for each added clause, `remove` for each ticket carrying a removed
-clause. A ticket whose newest run has it `done` and that a proposal edits or removes is moved to the
-pack's ready status with a comment, a resume is kept for its next builder whose note names each
-clause and its old and new words, and a `requirement_changed` event is written to the run it was
-built in. When the tracker cannot be opened or moved, the ticket is listed with `error` and nothing
-else is done for it; the delta is still kept.
+clause. None is drafted for a clause already settled: one changed only in case, spacing or
+punctuation, one whose statement another ticket already carries, or a removed one the new version
+still states. Their ledger entries move to the new version with the intake. Taking a delta in writes
+nothing to the tracker and resumes no ticket.
 
 `IntakeDoc` gains `delta_from` everywhere it is returned, empty for a document taken in whole.
 
@@ -287,14 +286,25 @@ else is done for it; the delta is still kept.
 `POST /intake/proposals/{id}/approve` takes `{"ticket"?: string, "by"?: string}` and answers the
 approved `Proposal`. Approving applies it to the ledger: `edit` moves its ticket from the old clause
 to the new, `remove` drops the ticket from the old clause, `ticket` makes the named ticket carry the
-new clause (`ticket` is required for it).
+new clause. A `ticket` proposal approved with no `ticket` creates one first, and stays proposed when
+that fails.
+
+The answer's `tracker` says what reached the tracker: `action` (`updated`, `follow_up`, `created`,
+`commented` or `none`), the key `created`, and `unassigned`, why a created ticket has no assignee.
+Only a ticket not started is edited or, for a removal, commented. One started, finished or in QA gets
+a follow-up ticket; a finished one is not written to at all. A created ticket goes under the epic and
+to the epic's assignee. `POST /intake/{id}/approve` on a delta does the same for its drafts and lists
+those left unassigned in `unassigned`.
+
+The inbox item of a followed document's new version takes the options `approve` (every open
+proposal) and `dismiss` (all of them, with a reason).
 
 ### GET /intake/{id}/delta
 
 Added so a delta's page shows what it found after the answer to `POST /intake` is gone.
 It answers the `delta` above for the intake that delta kept, compared again from the two versions'
-kept clauses, with its proposals as they stand now. `sent_back` is always `[]`: which tickets went
-back is only in the answer to the delta itself. An intake taken in whole, or unknown, is 404.
+kept clauses, with its proposals as they stand now and the `report` kept when it was taken in. An
+intake taken in whole, or unknown, is 404.
 
 ### Planning
 
@@ -308,16 +318,16 @@ refused.
 | --- | --- |
 | `delta_from` not the latest kept version; a proposal already approved | 409 |
 | `delta_from`, a clause, an intake or a proposal unknown | 404 |
-| a ledger entry whose ticket or reason does not fit its state; a `ticket` proposal approved with none named | 400 |
+| a ledger entry whose ticket or reason does not fit its state | 400 |
 | an id that is not a positive number | 400 |
 
 ### Go
 
 - `IntakeRequest.DeltaFrom string`; `IntakeDoc.DeltaFrom string` and `IntakeDoc.Delta *IntakeDelta`
-- `type IntakeDelta struct { From string; Unchanged int; Changed []ClauseChange; Added, Removed []Clause; Proposals []Proposal; SentBack []SentBack }`
+- `type IntakeDelta struct { From string; Unchanged int; Changed []ClauseChange; Added, Removed []Clause; Proposals []Proposal; Report []ClauseReport }`
+- `type ClauseReport struct { Old, New *Clause; Tickets []string; Recommendation, Why string }`
 - `type ClauseChange struct { Old, New Clause }`
 - `type Proposal struct { ID, Intake int64; Kind, Ticket, OldClause, NewClause, OldText, NewText, State, DecidedBy string; Decided time.Time }`
-- `type SentBack struct { Ticket string; Run int64; Clauses []string; Error string }`
 - `type LedgerEntry struct { Clause, Ticket, State, Reason string }`; `Clause.Ledger []LedgerEntry`
 - `type ApproveRequest struct { Ticket, By string }`
 - `Backend.SetLedger(ctx, e LedgerEntry) error`

@@ -11,8 +11,8 @@ import (
 // IntakeDelta is what a delta found between the version compared with and
 // the new one: how many clauses are unchanged (their ledger entries carried
 // over), those changed, added and removed, the changes proposed for only
-// those, and the built tickets sent back to planning because a clause they
-// carry changed. From is the version compared with.
+// those, and Report, what afm recommends for each. Taking a version in
+// changes nothing in the tracker. From is the version compared with.
 type IntakeDelta struct {
 	From      string         `json:"from"`
 	Unchanged int            `json:"unchanged"`
@@ -20,7 +20,25 @@ type IntakeDelta struct {
 	Added     []Clause       `json:"added"`
 	Removed   []Clause       `json:"removed"`
 	Proposals []Proposal     `json:"proposals"`
-	SentBack  []SentBack     `json:"sent_back"`
+	Report    []ClauseReport `json:"report"`
+}
+
+// What a report recommends for a changed clause.
+const (
+	RecommendNoWork    = "no work"
+	RecommendNewTicket = "new ticket"
+)
+
+// ClauseReport is one changed, added or removed clause for a person to
+// decide on: its Old and New wording (Old is nil for an added clause, New
+// for a removed one), the Tickets carrying it, and what afm recommends,
+// RecommendNoWork or RecommendNewTicket, with Why.
+type ClauseReport struct {
+	Old            *Clause  `json:"old,omitempty"`
+	New            *Clause  `json:"new,omitempty"`
+	Tickets        []string `json:"tickets"`
+	Recommendation string   `json:"recommendation"`
+	Why            string   `json:"why"`
 }
 
 // ClauseChange is a clause in the old version and what it became.
@@ -52,26 +70,31 @@ type Proposal struct {
 }
 
 // What approving a proposal did in the tracker: rewrote the ticket's
-// criteria, drafted a follow-up instead because its work is finished, only
-// commented, or nothing, as for a new ticket.
+// criteria, created a follow-up ticket instead because its work is started
+// or finished, created a ticket for a clause no ticket carries, only
+// commented, or nothing.
 const (
 	TrackerUpdated   = "updated"
 	TrackerFollowUp  = "follow_up"
+	TrackerCreated   = "created"
 	TrackerCommented = "commented"
 	TrackerNone      = "none"
 )
 
 // ProposalTracker is what an approval did to its ticket: the Action, the
-// ticket's Status as read, the follow-up draft's id, the criterion a
-// removal proposes dropping, whether its builder was Told, and Problem when
-// a write or its read-back failed, left for a person. Description, on an
-// update, says whether the rest of the ticket's description, outside its
-// criteria and requirements, was kept as the tracker had it or rewritten
-// by the change itself.
+// ticket's Status as read, the follow-up draft's id, the key of the ticket
+// Created, why that was left Unassigned, the criterion a removal proposes
+// dropping, whether its builder was Told, and Problem when a write or its
+// read-back failed, left for a person. Description, on an update, says
+// whether the rest of the ticket's description, outside its criteria and
+// requirements, was kept as the tracker had it or rewritten by the change
+// itself.
 type ProposalTracker struct {
 	Action      string `json:"action"`
 	Status      string `json:"status,omitempty"`
 	FollowUp    string `json:"follow_up,omitempty"`
+	Created     string `json:"created,omitempty"`
+	Unassigned  string `json:"unassigned,omitempty"`
 	Drop        string `json:"drop,omitempty"`
 	Told        bool   `json:"told,omitempty"`
 	Description string `json:"description,omitempty"`
@@ -83,16 +106,6 @@ const (
 	DescriptionKept      = "kept"
 	DescriptionRewritten = "rewritten"
 )
-
-// SentBack is a built ticket a delta sent back to planning: the run it was
-// built in, the clauses that changed under it, and Error when the tracker
-// could not be moved, so it was not sent back.
-type SentBack struct {
-	Ticket  string   `json:"ticket"`
-	Run     int64    `json:"run"`
-	Clauses []string `json:"clauses"`
-	Error   string   `json:"error,omitempty"`
-}
 
 // LedgerEntry is what carries a clause: a ticket (state carried), or
 // nothing to build or deferred, each with a reason and no ticket. Remove,

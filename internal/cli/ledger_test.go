@@ -21,9 +21,10 @@ func deltaDoc(r api.IntakeRequest) api.IntakeDoc {
 			{ID: 8, Kind: "edit", Ticket: "BILL-12", OldClause: "prd@v1.3#4.2.1.s1", NewClause: "prd@v1.4#4.2.1.s1", State: "proposed"},
 			{ID: 9, Kind: "ticket", NewClause: "prd@v1.4#6.s1", NewText: "Invoices are emailed.", State: "proposed"},
 		},
-		SentBack: []api.SentBack{
-			{Ticket: "BILL-12", Run: 2, Clauses: []string{"prd@v1.3#4.2.1.s1"}},
-			{Ticket: "BILL-13", Run: 2, Clauses: []string{"prd@v1.3#5.s1"}, Error: "tracker down"},
+		Report: []api.ClauseReport{
+			{Old: &api.Clause{ID: "prd@v1.3#4.2.1.s1"}, New: &api.Clause{ID: "prd@v1.4#4.2.1.s1"}, Tickets: []string{"BILL-12"},
+				Recommendation: api.RecommendNewTicket, Why: "BILL-12 is already started"},
+			{Old: &api.Clause{ID: "prd@v1.3#5.s1"}, Recommendation: api.RecommendNoWork, Why: "no ticket carries it"},
 		},
 	}}
 }
@@ -49,7 +50,9 @@ func (b *apiBackend) IntakeDelta(_ context.Context, id int64) (api.IntakeDelta, 
 // approvedTo is what approving proposals 10 to 13 did in the tracker.
 var approvedTo = map[int64]*api.ProposalTracker{
 	10: {Action: api.TrackerUpdated, Status: "Todo"},
-	11: {Action: api.TrackerFollowUp, Status: "Done", FollowUp: "F11"},
+	11: {Action: api.TrackerFollowUp, Status: "Done", FollowUp: "F11", Created: "BILL-30",
+		Unassigned: "BILL-30 was left unassigned: the epic DEV-10 has no assignee"},
+	14: {Action: api.TrackerCreated, Created: "BILL-31"},
 	12: {Action: api.TrackerCommented, Drop: "Tax is shown."},
 	13: {Action: api.TrackerUpdated, Told: true, Problem: "the read-back does not find the new one"},
 }
@@ -79,8 +82,9 @@ func TestIntakeDeltaCommands(t *testing.T) {
 				"Added:", "prd@v1.4#6.s1  Invoices are emailed.",
 				"Removed:", "prd@v1.3#5.s1  Scope: EU only.",
 				"8  edit BILL-12", "9  new ticket for prd@v1.4#6.s1",
-				"Sent back to planning:", "BILL-12 (built in run 2): prd@v1.3#4.2.1.s1",
-				"BILL-13 (built in run 2) not sent back: tracker down"}},
+				"Recommended (nothing has changed in the tracker):",
+				"prd@v1.4#4.2.1.s1 (BILL-12): new ticket, BILL-12 is already started",
+				"prd@v1.3#5.s1: no work, no ticket carries it"}},
 		{name: "carry", args: []string{"intake", "carry", "prd@v1.4#6.s1", "BILL-20"}, wantCall: "ledger prd@v1.4#6.s1 BILL-20 carried",
 			wantOut: []string{"BILL-20 carries prd@v1.4#6.s1."}},
 		{name: "carry remove", args: []string{"intake", "carry", "prd@v1.4#6.s1", "BILL-20", "--remove"}, wantCall: "ledger prd@v1.4#6.s1 BILL-20 carried remove",
@@ -93,7 +97,10 @@ func TestIntakeDeltaCommands(t *testing.T) {
 		{name: "approve rewrites", args: []string{"intake", "approve", "10"}, wantCall: "approve 10 ticket=",
 			wantOut: []string{"BILL-12 carries prd@v1.4#1.s1.", "Rewrote BILL-12's criteria in the tracker (Todo), read them back, and commented the change."}},
 		{name: "approve follows up", args: []string{"intake", "approve", "11"}, wantCall: "approve 11 ticket=",
-			wantOut: []string{"BILL-12 is finished (Done), so it was not edited: follow-up F11 waits for approval: afm intake drafts 4"}},
+			wantOut: []string{"BILL-12 is started or finished (Done), so it was not edited.",
+				"Created BILL-30 in the tracker.", "BILL-30 was left unassigned: the epic DEV-10 has no assignee"}},
+		{name: "approve creates", args: []string{"intake", "approve", "14"}, wantCall: "approve 14 ticket=",
+			wantOut: []string{"Approved proposal 14: BILL-12 carries prd@v1.4#1.s1.", "Created BILL-31 in the tracker."}},
 		{name: "approve removal", args: []string{"intake", "approve", "12"}, wantCall: "approve 12 ticket=",
 			wantOut: []string{"Commented the change on BILL-12.", `Proposed dropping its criterion "Tax is shown."; nothing was deleted.`}},
 		{name: "approve problem", args: []string{"intake", "approve", "13"}, wantCall: "approve 13 ticket=",

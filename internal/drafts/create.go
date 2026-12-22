@@ -20,11 +20,13 @@ type Tracker interface {
 
 // Target is where tickets are created: the team, the epic's project, and
 // the status planning reads them from, so afm plan --project finds them.
+// Parent, when set, is the ticket they are created under.
 type Target struct {
 	Team    string
 	Project string
 	Status  string
 	Labels  []string
+	Parent  string
 }
 
 var trackerKey = regexp.MustCompile(`^[A-Z][A-Z0-9]*-[0-9]+$`)
@@ -151,7 +153,7 @@ func create(ctx context.Context, tr Tracker, t Target, ds []Draft, i int) error 
 	d := &ds[i]
 	if d.Ticket == "" {
 		tk, err := tr.Create(ctx, tracker.NewTicket{
-			Team: t.Team, Project: t.Project, Status: t.Status, Title: d.Summary, Labels: t.Labels,
+			Team: t.Team, Project: t.Project, Status: t.Status, Title: d.Summary, Labels: t.Labels, Parent: t.Parent,
 			Description: body(*d, func(dep string) string { return keyOf(ds, dep) }),
 		})
 		if err != nil {

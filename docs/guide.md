@@ -524,14 +524,23 @@ When a new version lands, `afm intake docs/prd-billing.md --epic ABC-10 --delta-
 with the kept v1.3, which must be the latest kept. It lists the clauses changed, added and removed;
 unchanged clauses keep their ledger entries in the new version. Only the changed ones are drafted into
 proposals: an edit to each ticket carrying a changed clause, a new ticket for a clause no ticket
-carries, and a removal from each ticket carrying a removed clause. A ticket afm already built and
-merged that carries a changed or removed clause goes back to the tracker's ready status, and its next
-builder is told which clause changed, from what to what. A person approves each proposal, which moves
-the ledger to the new version; approving a new ticket names the ticket that carries the clause:
+carries, and a removal from each ticket carrying a removed clause.
+
+Taking a version in changes nothing in the tracker. It reports, for each clause, the old and new
+words, the tickets carrying it and a recommendation: **no work**, or a **new ticket**. No work means
+only the wording changed (case, spacing or punctuation), another ticket already carries the same
+statement, the new version still makes a removed statement, the ledger marks it as nothing to build,
+or the tickets carrying it are not started, so approving edits them where they are. afm compares
+words and the ledger here; it does not read the code to decide that something is already built. The
+inbox has one item for the version: approving it approves every proposal, dismissing it (with a
+reason) dismisses them all. Each proposal can also be decided on its own, which moves the ledger to
+the new version. Approving a new ticket creates it, or names a ticket that already carries the
+clause:
 
 ```sh
 afm intake proposals 4
 afm intake approve 8
+afm intake approve 9
 afm intake approve 9 --ticket BILL-20
 afm intake dismiss 10 --epic ABC-10 --reason "Covered by BILL-21"
 afm intake dismiss --all --epic ABC-10 --reason "v1.4 was withdrawn"
@@ -547,15 +556,20 @@ carries or the ledger marks. `afm serve` closes any such proposal left open when
 proposes no ticket for a marked clause whose words changed only in case, spacing or punctuation; the
 mark moves to the new version.
 
-Approving an edit or a removal also takes it to the tracker, and nothing is written there before the
-approval. The ticket gets a comment naming the document, the version and the clause with its old and
-new wording. For an edit, a ticket not yet started, or in progress, has its acceptance criteria and
-clause id rewritten, read back as intake's create does (a failed read-back is reported and left for a
-person); a builder at work on it is told what changed. A ticket that afm merged, or that sits in the
-tracker's done status or a QA status, is not edited: afm drafts a follow-up ticket carrying the
-changed clause, linked to it, which waits for approval with the delta's drafts (`afm intake drafts
-<id>`). For a removal on a ticket not yet started, the comment proposes dropping the criterion that
-carried the clause; nothing is deleted.
+Nothing is written to the tracker before an approval. A ticket not yet started is edited in place:
+it gets a comment naming the document, the version and the clause with its old and new wording, and
+for an edit its acceptance criteria and clause id are rewritten and read back as intake's create does
+(a failed read-back is reported and left for a person). For a removal the comment proposes dropping
+the criterion that carried the clause; nothing is deleted.
+
+A ticket already started, finished or in QA is never edited: approving creates a follow-up ticket
+carrying only the change. A ticket in progress also gets a comment naming the follow-up, its builder
+is told, and the follow-up waits for it. A finished ticket (merged by afm, done, or in QA) is not
+moved, edited, commented on or resumed.
+
+A ticket created for a new version goes under the epic and to the epic's assignee. When the epic has
+no assignee, cannot be read as a ticket, or the tracker cannot assign, the ticket is left unassigned
+and the answer says why.
 
 Until then `afm plan` leaves out any ticket carrying a clause that is not at its document's latest
 version, naming the clause, and refuses a plan of picked tickets when none is left.
@@ -591,16 +605,17 @@ version line) takes nothing in either; `afm intake following` shows when the rep
 and why the last try failed. A document whose text changed but whose version line did not is
 reported as "changed without a new version", there and in the inbox, and is not taken in.
 
-A version taken in whole is reviewed and then drafted. An approved edit to a ticket already started
-(building or in review), finished or in QA drafts a follow-up ticket instead of editing it.
+A version taken in whole is reviewed and then drafted. A delta's item lists the report above and
+offers approve and dismiss; it stays, even with nothing proposed, until a person decides.
 
 #### Intake by epic
 
 The UI's Intake page starts an epic from two inputs, the epic key and the PRD's path, and does the
 rest: it follows the PRD, reviews and drafts it, waits on review's questions (answering the last one
 resumes drafting), and shows every draft and change across versions in one list with "Approve all".
-Each new version drafts an edit for a ticket not started and a new ticket for one started, built or
-in QA. An epic set to "Apply PRD changes without asking" applies those at once and lists what it did.
+Each new version proposes an edit for a ticket not started and a new ticket for one started, built
+or in QA. An epic set to "Apply PRD changes without asking" (off unless a person turns it on) applies
+those at once and lists what it did.
 Once every draft is created, "Start building" plans the epic's tickets as one run across their repos
 and opens the plan for approval; nothing builds until a person approves it, and approving it starts the
 run. The first build keeps a project and its builders and usage limits for later builds, and tickets

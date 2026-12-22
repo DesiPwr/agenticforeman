@@ -73,13 +73,15 @@ type CreateOptions struct {
 
 // CreateResult is an intake's drafts after creation: every draft as it now
 // is, the keys created, the tickets held for a person, and the command
-// that plans the epic.
+// that plans the epic. Unassigned says, for any ticket of a new version
+// this creation could not give to the epic's assignee, why.
 type CreateResult struct {
-	Epic    string   `json:"epic"`
-	Drafts  []Draft  `json:"drafts"`
-	Created []string `json:"created"`
-	Held    []Draft  `json:"held"`
-	Plan    string   `json:"plan"`
+	Epic       string   `json:"epic"`
+	Drafts     []Draft  `json:"drafts"`
+	Created    []string `json:"created"`
+	Held       []Draft  `json:"held"`
+	Plan       string   `json:"plan"`
+	Unassigned []string `json:"unassigned,omitempty"`
 }
 
 // WithLists is d with every list [] rather than nil.

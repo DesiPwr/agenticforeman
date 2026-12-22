@@ -37,8 +37,16 @@ var qaStatus = regexp.MustCompile(`(?i)\bqa\b`)
 
 // ApproveProposal applies a proposal to the ledger, then takes it to the
 // tracker; the approval stands whatever the tracker does, and the answer
-// says what reached it.
+// says what reached it. A new ticket approved without naming one that
+// exists is created first, and the proposal stays open if that fails.
 func (b *backend) ApproveProposal(ctx context.Context, id int64, r api.ApproveRequest) (api.Proposal, error) {
+	open, err := b.st.GetProposal(ctx, id)
+	if err != nil {
+		return api.Proposal{}, apiErr(err)
+	}
+	if open.State == store.ProposalProposed && open.Kind == intake.ProposeTicket && open.Ticket == "" && strings.TrimSpace(r.Ticket) == "" {
+		return b.approveNewTicket(ctx, open, r.By)
+	}
 	if err := b.st.ApproveProposal(ctx, id, r.By, r.Ticket); err != nil {
 		return api.Proposal{}, intakeErr(err)
 	}
@@ -55,6 +63,38 @@ func (b *backend) ApproveProposal(ctx context.Context, id int64, r api.ApproveRe
 	return out, nil
 }
 
+// approveNewTicket creates the ticket a new clause asks for and records it
+// as carrying the clause.
+func (b *backend) approveNewTicket(ctx context.Context, p store.IntakeProposal, by string) (api.Proposal, error) {
+	d, err := b.st.GetIntake(ctx, p.DocID)
+	if err != nil {
+		return api.Proposal{}, apiErr(err)
+	}
+	settled, err := b.settledNewClause(ctx, p)
+	if err != nil {
+		return api.Proposal{}, err
+	}
+	if settled.Settled() {
+		return api.Proposal{}, fmt.Errorf("%w: no ticket is needed: %s", api.ErrConflict, settled.Superseded())
+	}
+	made, err := b.raise(ctx, d.ID, store.IntakeDraft{ID: fmt.Sprintf("N%d", p.ID),
+		Summary:  fmt.Sprintf("%s, new in %s v%s", p.NewClause, d.Name, d.Version),
+		Criteria: []string{oneLine(p.NewText)}, Clauses: []string{p.NewClause}})
+	if err != nil {
+		return api.Proposal{}, fmt.Errorf("create a ticket for %s: %w", p.NewClause, err)
+	}
+	if err := b.st.ApproveProposal(ctx, p.ID, by, made.key); err != nil {
+		return api.Proposal{}, intakeErr(err)
+	}
+	got, err := b.st.GetProposal(ctx, p.ID)
+	if err != nil {
+		return api.Proposal{}, apiErr(err)
+	}
+	out := toProposal(got)
+	out.Tracker = &api.ProposalTracker{Action: api.TrackerCreated, Created: made.key, Unassigned: made.unassigned, Problem: made.problem}
+	return out, nil
+}
+
 // approval is one approved edit or removal on its way to its ticket.
 type approval struct {
 	b  *backend
@@ -67,8 +107,9 @@ type approval struct {
 
 // toTracker writes an approved edit or removal to its ticket as far as its
 // work allows: a ticket not started is rewritten (an edit) or commented
-// (a removal), and one started, finished or in QA gets a follow-up drafted
-// instead, so work under way is never changed beneath its builder.
+// (a removal), and one started, finished or in QA gets a follow-up ticket
+// instead, so work under way is never changed beneath its builder. A
+// finished one is not touched at all.
 func (b *backend) toTracker(ctx context.Context, p store.IntakeProposal, by string) api.ProposalTracker {
 	if p.Kind != intake.ProposeEdit && p.Kind != intake.ProposeRemove {
 		return api.ProposalTracker{Action: api.TrackerNone}
@@ -95,12 +136,12 @@ func (b *backend) toTracker(ctx context.Context, p store.IntakeProposal, by stri
 	a := approval{b: b, ed: ed, d: d, p: p, tk: tk, by: by}
 	var out api.ProposalTracker
 	switch {
-	case st != notStarted && p.Kind == intake.ProposeEdit:
-		out = a.followUp(ctx)
+	case st != notStarted:
+		out = a.followUp(ctx, st)
 	case p.Kind == intake.ProposeEdit:
 		out = a.rewrite(ctx)
 	default:
-		out = a.removal(ctx, st == notStarted)
+		out = a.removal(ctx)
 	}
 	out.Status = tk.Status
 	if st == inProgress {
@@ -201,32 +242,69 @@ func (a approval) write(ctx context.Context, w tracker.DescriptionWriter, desc s
 	return ""
 }
 
-// followUp drafts a ticket carrying the changed clause, depending on the
-// finished one so the two are linked when a person creates it, and
-// comments on the finished one, which is not edited.
-func (a approval) followUp(ctx context.Context) api.ProposalTracker {
-	key := a.tk.Key
-	out := api.ProposalTracker{Action: api.TrackerFollowUp, FollowUp: fmt.Sprintf("F%d", a.p.ID)}
-	err := a.b.st.AddIntakeDraft(ctx, a.d.ID, store.IntakeDraft{ID: out.FollowUp,
-		Summary:  fmt.Sprintf("Follow-up to %s: %s changed in %s v%s", key, a.p.NewClause, a.d.Name, a.d.Version),
-		Criteria: []string{oneLine(a.p.NewText)}, DependsOn: []string{key}, Clauses: []string{a.p.NewClause}})
-	if err != nil {
-		out.Problem = fmt.Sprintf("draft the follow-up: %v", err)
+// followUp creates a ticket for the change to work already started or
+// finished, unless a ticket not started carries the clause and takes it, or
+// one was made already. Work in progress is told on its ticket and the
+// follow-up waits for it; a finished ticket is left exactly as it is.
+func (a approval) followUp(ctx context.Context, st stage) api.ProposalTracker {
+	none := api.ProposalTracker{Action: api.TrackerNone}
+	if a.p.Kind == intake.ProposeEdit && a.takenByAnother(ctx) {
+		return none
+	}
+	made, err := a.b.raise(ctx, a.d.ID, a.followUpDraft(st))
+	out := api.ProposalTracker{Action: api.TrackerFollowUp, FollowUp: fmt.Sprintf("F%d", a.p.ID),
+		Created: made.key, Unassigned: made.unassigned, Problem: made.problem}
+	switch {
+	case err != nil:
+		out.Problem = fmt.Sprintf("create the follow-up to %s: %v; if it waits with intake %d's drafts, create it with afm intake drafts create %d",
+			a.tk.Key, err, a.d.ID, a.d.ID)
+		return out
+	case made.existed:
+		return none
+	case st != inProgress:
 		return out
 	}
-	return a.post(ctx, a.comment()+fmt.Sprintf("\n\nIts work is finished, so afm did not edit it: follow-up %s carrying the change "+
-		"waits for approval with intake %d's drafts (afm intake drafts %d).", out.FollowUp, a.d.ID, a.d.ID), out)
+	return a.post(ctx, a.comment()+fmt.Sprintf("\n\nIts work is under way, so afm did not edit it: %s carries the change.", made.key), out)
 }
 
-// removal comments the removed clause and, on a ticket not started,
-// proposes dropping the criterion that carried it. Nothing is deleted.
-func (a approval) removal(ctx context.Context, unstarted bool) api.ProposalTracker {
-	out := api.ProposalTracker{Action: api.TrackerCommented}
-	body := a.comment()
-	if unstarted {
-		out.Drop = carrying(tracker.CriteriaItems(a.tk.Description), oneLine(a.p.OldText))
-		body += fmt.Sprintf("\n\nafm proposes dropping the criterion that carried it: %q. Nothing was deleted; a person edits the criteria.", out.Drop)
+// takenByAnother says whether a ticket not started carries the changed
+// clause too, so approving its own edit delivers the change.
+func (a approval) takenByAnother(ctx context.Context) bool {
+	for _, clause := range []string{a.p.OldClause, a.p.NewClause} {
+		keys, err := a.b.st.CarriedBy(ctx, clause)
+		if err != nil {
+			a.b.cfg.Log.Warn("find the tickets carrying a changed clause", "clause", clause, "err", err)
+			continue
+		}
+		if slices.ContainsFunc(keys, func(k string) bool { return k != a.p.Ticket && !a.b.started(ctx, k) }) {
+			return true
+		}
 	}
+	return false
+}
+
+// followUpDraft is the ticket carrying only this change.
+func (a approval) followUpDraft(st stage) store.IntakeDraft {
+	key := a.tk.Key
+	d := store.IntakeDraft{ID: fmt.Sprintf("F%d", a.p.ID),
+		Summary:     fmt.Sprintf("Follow-up to %s: %s changed in %s v%s", key, a.p.NewClause, a.d.Name, a.d.Version),
+		Description: fmt.Sprintf("%s was built on v%s of %s; this ticket carries only what changed.\n\n%s", key, a.d.DeltaFrom, a.d.Name, clauseChange(a.p)),
+		Criteria:    []string{oneLine(a.p.NewText)}, Clauses: []string{a.p.NewClause}}
+	if a.p.Kind == intake.ProposeRemove {
+		d.Summary = fmt.Sprintf("Follow-up to %s: %s was removed in %s v%s", key, a.p.OldClause, a.d.Name, a.d.Version)
+		d.Criteria, d.Clauses = []string{"No longer required, so remove it: " + oneLine(a.p.OldText)}, nil
+	}
+	if st == inProgress {
+		d.DependsOn = []string{key}
+	}
+	return d
+}
+
+// removal comments the removed clause on a ticket not started and proposes
+// dropping the criterion that carried it. Nothing is deleted.
+func (a approval) removal(ctx context.Context) api.ProposalTracker {
+	out := api.ProposalTracker{Action: api.TrackerCommented, Drop: carrying(tracker.CriteriaItems(a.tk.Description), oneLine(a.p.OldText))}
+	body := a.comment() + fmt.Sprintf("\n\nafm proposes dropping the criterion that carried it: %q. Nothing was deleted; a person edits the criteria.", out.Drop)
 	return a.post(ctx, body, out)
 }
 

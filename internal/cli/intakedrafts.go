@@ -225,6 +225,9 @@ func printCreated(w io.Writer, r api.CreateResult) error {
 			fmt.Fprintf(&b, "  %s (%s)  %s\n", d.Ticket, d.ID, d.Problem)
 		}
 	}
+	for _, why := range r.Unassigned {
+		b.WriteString(why + "\n")
+	}
 	fmt.Fprintf(&b, "Plan them with: %s\n", r.Plan)
 	if err := say(w, "%s", b.String()); err != nil {
 		return err

@@ -125,11 +125,10 @@ func TestApproveEditReportsAFailedReadBack(t *testing.T) {
 }
 
 // Approving an edit on a ticket whose pull request merged edits nothing on
-// it: afm drafts a follow-up carrying the changed clause, linked to it, for
-// a person to approve like any draft.
+// it: afm creates a ticket carrying only the changed clause.
 func TestApproveEditOnAMergedTicketProposesAFollowUp(t *testing.T) {
 	t.Parallel()
-	b, _, _ := deltaFixture(t)
+	b, _ := deltaFixture(t)
 	ctx := context.Background()
 	old := "## Acceptance criteria\n\n* The total is the sum of lines.\n"
 	ed := &fakeEditor{tickets: map[string]tracker.Ticket{"BILL-12": {Key: "BILL-12", Status: "Todo", Description: old}}}
@@ -153,10 +152,13 @@ func TestApproveEditOnAMergedTicketProposesAFollowUp(t *testing.T) {
 		t.Fatalf("drafts = %+v, %v; want the follow-up", ds, err)
 	}
 	f := ds[0]
-	if f.ID != got.Tracker.FollowUp || f.State != store.DraftWaiting || !slices.Equal(f.DependsOn, []string{"BILL-12"}) ||
+	if f.ID != got.Tracker.FollowUp || f.Ticket == "" || f.Ticket != got.Tracker.Created || len(f.DependsOn) != 0 ||
 		!slices.Equal(f.Clauses, []string{"prd-billing@v1.4#4.2.1.s1"}) ||
 		!slices.Equal(f.Criteria, []string{"The total is the sum of lines, less discounts."}) || !strings.Contains(f.Summary, "BILL-12") {
-		t.Errorf("follow-up = %+v", f)
+		t.Errorf("follow-up = %+v, tracker %+v", f, got.Tracker)
+	}
+	if len(ed.comments) != 0 {
+		t.Errorf("comments = %q, want none on finished work", ed.comments)
 	}
 }
 

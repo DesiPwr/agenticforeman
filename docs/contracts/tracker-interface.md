@@ -106,6 +106,11 @@ ticket. `githubtracker.Tracker` assigns it to its parent's assignee, else the pa
 person wrote it, else the operator gh runs as, with or without a parent. A command tracker's program does it itself from `parent`. The file tracker names no people.
 A parent or assignee that fails to set is returned with the ticket made, never filed again.
 
+`Assigner` is optional: `AssignAs(ctx, key, from)` gives `key` the assignee of `from` and reads it
+back, returning `ErrNoAssignee` when `from` has none (its creator does not count). Linear, GitHub
+and command trackers implement it; the file tracker names no people. It is used for tickets a new
+requirements version creates, which go to the epic's assignee.
+
 The scheduler applies a ticket request that moves a criterion as an add on each target, then a
 remove from the source. A split files the new ticket under the source's parent with the
 criterion, links it as blocked by the source, then removes the criterion from the source. The

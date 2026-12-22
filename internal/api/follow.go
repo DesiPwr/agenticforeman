@@ -54,6 +54,7 @@ type Followed struct {
 // From (all its clauses are Added when it was the first taken in), the
 // delta's proposals still waiting for a person, review's questions still
 // open, and where its review stands (reviewing, failed, or empty once done).
+// Report is what afm recommends for each changed clause.
 type VersionNews struct {
 	Doc       string `json:"doc"`
 	Version   string `json:"version"`
@@ -65,6 +66,8 @@ type VersionNews struct {
 	Tickets   int    `json:"tickets"`
 	Questions int    `json:"questions"`
 	Stage     string `json:"stage,omitempty"`
+
+	Report []ClauseReport `json:"report,omitempty"`
 }
 
 // InboxDocument is the inbox kind of a followed document's news: a new

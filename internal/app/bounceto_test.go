@@ -133,8 +133,7 @@ func TestABounceIntoARunningRunIsBuiltByThatRun(t *testing.T) {
 
 // A tester who moves a ticket afm built and merged to To Do rather than
 // QA Failed sends it back all the same: it is the same bounce, not new
-// work. One afm itself sent back to To Do, as when a requirement changed,
-// is not.
+// work. One afm itself sent back to To Do is not.
 func TestADoneTicketMovedToToDoIsTheSameBounce(t *testing.T) {
 	t.Parallel()
 	f, _ := endedBounce(t, store.RunFinished, "Todo")

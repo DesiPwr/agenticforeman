@@ -45,6 +45,33 @@ func (c *Client) assignOwner(ctx context.Context, t tracker.Ticket, parent strin
 	if err != nil || owner == nil {
 		return t, err
 	}
+	return c.assign(ctx, t, *owner)
+}
+
+// AssignAs gives key the assignee of from, and only the assignee: who
+// created an unassigned ticket does not own the work under it.
+func (c *Client) AssignAs(ctx context.Context, key, from string) (tracker.Ticket, error) {
+	src, err := c.getIssue(ctx, from)
+	if err != nil {
+		return tracker.Ticket{}, fmt.Errorf("assign %s as %s: %w", key, from, err)
+	}
+	if src.assigneeID == "" {
+		return tracker.Ticket{}, fmt.Errorf("assign %s as %s: %w", key, from, tracker.ErrNoAssignee)
+	}
+	got, err := c.getIssue(ctx, key)
+	if err != nil {
+		return tracker.Ticket{}, fmt.Errorf("assign %s as %s: %w", key, from, err)
+	}
+	assigned, err := c.assign(ctx, got.Ticket, user{ID: src.assigneeID, Name: src.Assignee})
+	if err != nil {
+		return assigned, fmt.Errorf("assign %s as %s: %w", key, from, err)
+	}
+	return assigned, nil
+}
+
+// assign assigns t to owner and returns it as read back; t is returned as it
+// was when assigning fails.
+func (c *Client) assign(ctx context.Context, t tracker.Ticket, owner user) (tracker.Ticket, error) {
 	var out struct {
 		IssueUpdate struct {
 			Success bool `json:"success"`
