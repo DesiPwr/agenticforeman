@@ -38,9 +38,9 @@ func (c *Client) baseChecks(ctx context.Context, sha string) (kept []ciCheck, ig
 	if err != nil {
 		return nil, nil, err
 	}
-	var events map[int64]string
+	var suites map[int64]suiteRun
 	if slices.ContainsFunc(runs, func(r ciCheck) bool { return r.suite != 0 }) {
-		events, err = c.suiteEvents(ctx, sha)
+		suites, err = c.suiteRuns(ctx, sha)
 		// A token with no Actions access is shown no workflow runs: every
 		// run then counts, as before, rather than the base going
 		// unread and every merge into it stalling.
@@ -50,7 +50,7 @@ func (c *Client) baseChecks(ctx context.Context, sha string) (kept []ciCheck, ig
 	}
 	var left []ciCheck
 	for _, r := range runs {
-		if e, ok := events[r.suite]; ok && !baseEvents[e] {
+		if e, ok := suites[r.suite]; ok && !baseEvents[e.event] {
 			left = append(left, r)
 			continue
 		}
@@ -69,22 +69,29 @@ func (c *Client) baseChecks(ctx context.Context, sha string) (kept []ciCheck, ig
 	return append(kept, st...), ignored, nil
 }
 
-// suiteEvents maps each check suite of commit sha's workflow runs to the
-// event that started the run. Only the first 100 runs are read.
-func (c *Client) suiteEvents(ctx context.Context, sha string) (map[int64]string, error) {
+// suiteRun is what started a check suite: a workflow, and the event.
+type suiteRun struct {
+	event    string
+	workflow int64
+}
+
+// suiteRuns maps each check suite of commit sha's workflow runs to what
+// started the run. Only the first 100 runs are read.
+func (c *Client) suiteRuns(ctx context.Context, sha string) (map[int64]suiteRun, error) {
 	var v struct {
 		Runs []struct {
-			Event string `json:"event"`
-			Suite int64  `json:"check_suite_id"`
+			Event    string `json:"event"`
+			Suite    int64  `json:"check_suite_id"`
+			Workflow int64  `json:"workflow_id"`
 		} `json:"workflow_runs"`
 	}
 	path := fmt.Sprintf("repos/%s/actions/runs?head_sha=%s&per_page=100", c.repo, sha)
 	if _, err := c.getSettled(ctx, path, c.headStamp(sha), &v); err != nil {
 		return nil, fmt.Errorf("workflow runs on %s: %w", sha, err)
 	}
-	out := make(map[int64]string, len(v.Runs))
+	out := make(map[int64]suiteRun, len(v.Runs))
 	for _, r := range v.Runs {
-		out[r.Suite] = r.Event
+		out[r.Suite] = suiteRun{event: r.Event, workflow: r.Workflow}
 	}
 	return out, nil
 }

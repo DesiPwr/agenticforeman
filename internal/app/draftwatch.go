@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/DesiPwr/agenticforeman/internal/github"
@@ -47,6 +48,12 @@ func (b *backend) greenOf(ctx context.Context, o openPR, f merge.Facts) greennes
 	}
 	var at time.Time
 	at, g.byRun = scheduler.PassedOn(evs, head)
+	// The verdict is as old as its read: a counted check GitHub shows
+	// failed now overrides it.
+	if _, ignored := b.countedChecks(evs, head, f.Checks); slices.ContainsFunc(f.Checks.Failing,
+		func(name string) bool { return !github.CheckListed(name, ignored) }) {
+		g.byRun = false
+	}
 	if !g.green() || f.Pull.State != github.Open || !f.Pull.Draft {
 		return g
 	}
@@ -72,6 +79,19 @@ func (b *backend) greenOf(ctx context.Context, o openPR, f merge.Facts) greennes
 		g.since = b.now()
 	}
 	return g
+}
+
+// countedChecks are the checks that count on head, sorted, of those GitHub
+// shows in now and those the run's verdict in evs counted; ignored are
+// those left out, the pack's [ci] ignore and what the verdict says the run
+// ignores.
+func (b *backend) countedChecks(evs []store.Event, head string, now github.Checks) (counted, ignored []string) {
+	counted, ignored = scheduler.VerdictChecks(evs, head)
+	ignored = append(ignored, b.cfg.Pack.CI.Ignore...)
+	counted = slices.DeleteFunc(append(counted, now.Names...),
+		func(name string) bool { return github.CheckListed(name, ignored) })
+	slices.Sort(counted)
+	return slices.Compact(counted), ignored
 }
 
 // draftWait says why ticket t's pull request in run runID is still a draft

@@ -1,9 +1,11 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/DesiPwr/agenticforeman/internal/api"
 	"github.com/DesiPwr/agenticforeman/internal/github"
@@ -25,12 +27,23 @@ func (b *backend) markReady(ctx context.Context, w prWait) error {
 	if err != nil {
 		return err
 	}
+	// Read before marking, so the event can say what CI passed was made of.
+	checks, err := prs.Checks(ctx, w.pull.HeadSHA)
+	if err != nil {
+		return err //nolint:wrapcheck // GitHub errors name the commit
+	}
+	evs, err := b.st.ListSubjectEvents(ctx, w.o.run.ID, w.o.ticket.Key, scheduler.CIEventKinds...)
+	if err != nil {
+		return err //nolint:wrapcheck // the store says what it was reading
+	}
+	counted, _ := b.countedChecks(evs, w.pull.HeadSHA, checks)
 	if err := prs.MarkReady(ctx, w.pull.Number); err != nil {
 		return err //nolint:wrapcheck // GitHub errors name the pull request
 	}
 	b.cfg.Log.Info("marked a pull request ready for review", "run", w.o.run.ID, "ticket", w.o.ticket.Key, "pr", w.pull.Number)
 	return b.event(ctx, w.o.run.ID, EventMarkedReady, w.o.ticket.Key,
-		fmt.Sprintf("marked #%d ready for review: CI passed on %s and afm's review is clean", w.pull.Number, w.pull.HeadSHA))
+		fmt.Sprintf("marked #%d ready for review: CI passed on %s (checks counted: %s) and afm's review is clean",
+			w.pull.Number, w.pull.HeadSHA, cmp.Or(strings.Join(counted, ", "), "none")))
 }
 
 // runReadier marks run's drafts ready for its scheduler the moment their CI

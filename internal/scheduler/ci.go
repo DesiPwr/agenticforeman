@@ -106,6 +106,32 @@ func PassedOn(evs []store.Event, head string) (time.Time, bool) {
 	return last.CreatedAt, true
 }
 
+// VerdictChecks reads a ticket's CI events, oldest first, and returns what
+// the last passed verdict on head says of its checks: those it counted,
+// and those the run leaves out, its ci.ignore list and any it marked
+// ignored. A verdict written before afm kept the list has only the latter.
+func VerdictChecks(evs []store.Event, head string) (counted, ignored []string) {
+	for _, e := range slices.Backward(evs) {
+		if e.Kind != EventCIPassed {
+			continue
+		}
+		var b ciBody
+		if json.Unmarshal([]byte(e.Body), &b) != nil || b.Head != head {
+			continue
+		}
+		ignored = slices.Clone(b.Ignore)
+		for _, r := range b.Results {
+			if r.Ignored {
+				ignored = append(ignored, r.Name)
+			} else {
+				counted = append(counted, r.Name)
+			}
+		}
+		return counted, ignored
+	}
+	return nil, nil
+}
+
 // CIReason reads a ticket's CI events, oldest first, and returns what the
 // last one says about how its checks were judged: empty unless the branch
 // rules could not be read.
@@ -127,8 +153,8 @@ func CIReason(evs []store.Event) string {
 // Rules GitHub's reason when it would not show the branch rules, Why, for
 // a rerun or a fix round, why each check got one, Logs the job logs a fix
 // round sent the builder, and Results, for a verdict (pending, passed or
-// failed), every check on the head with its result. Title is the title a
-// retitle set. Rule, for a rerun, names the rule that decided it, Tests
+// failed), every check on the head with its result, and Ignore, for a
+// passed one, the run's ci.ignore list. Title is the title a retitle set. Rule, for a rerun, names the rule that decided it, Tests
 // the failing tests of each check it was decided on, and Attempt which
 // rerun on the head it is. NoChecks
 // marks a pending verdict on a head with no check at all, and Reason and
@@ -147,6 +173,7 @@ type ciBody struct {
 	Attempt  int                 `json:"attempt,omitempty"`
 	Logs     []CILog             `json:"logs,omitempty"`
 	Results  []CIResult          `json:"results,omitempty"`
+	Ignore   []string            `json:"ignore,omitempty"`
 	NoChecks bool                `json:"no_checks,omitempty"`
 	Reason   string              `json:"reason,omitempty"`
 	Allowed  bool                `json:"allowed,omitempty"`
@@ -448,7 +475,7 @@ func (s *Scheduler) ciPassed(ctx context.Context, l *loop, key string, st github
 		}
 	}
 	was := l.waiting[key].ci.said
-	s.ciSay(ctx, l, key, EventCIPassed, ciBody{Results: ciResults(st)})
+	s.ciSay(ctx, l, key, EventCIPassed, ciBody{Results: ciResults(st), Ignore: s.cfg.CIIgnore})
 	if was != EventCIPassed {
 		s.markReady(ctx, key)
 	}
