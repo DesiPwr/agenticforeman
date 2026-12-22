@@ -229,6 +229,11 @@ func (b *apiBackend) DropTicket(_ context.Context, r api.RunRef, key string, o a
 	return res, b.record("drop %s %s %s %s", r, key, o.By, o.Reason)
 }
 
+func (b *apiBackend) ReleaseRepair(_ context.Context, repo string, o api.RepairReleaseOptions) (api.RepairReleaseResult, error) {
+	return api.RepairReleaseResult{Repo: repo, Base: "main", Fix: "BILL-1", By: o.By, Reason: o.Reason},
+		b.record("repair release %s %s %s", repo, o.By, o.Reason)
+}
+
 func (b *apiBackend) HoldTicket(_ context.Context, r api.RunRef, key string, o api.HoldOptions) (api.HoldResult, error) {
 	return api.HoldResult{Ticket: key, RunID: 7, By: o.By, Reason: o.Reason, Was: "building"},
 		b.record("hold %s %s %s %s", r, key, o.By, o.Reason)
@@ -505,6 +510,8 @@ func TestEveryAPICommandIsAnAPICall(t *testing.T) {
 			"Dropping DEV-1 from run 7: it was held; the run takes it out at its next poll. The tracker is not changed."},
 		{[]string{"drop", "DEV-2", "superseded", "--run", "4"}, "drop 4 DEV-2 operator superseded",
 			"DEV-2 has pull request #9 open, so the run asks in the inbox at its next poll"},
+		{[]string{"repair", "release", "o/r", "a gate no ticket can fix"}, "repair release o/r operator a gate no ticket can fix",
+			"Released o/r: its tickets no longer wait for the fix BILL-1. main stays red, and afm merges nothing into it until it is green."},
 		{[]string{"first", "--run", "7", "DEV-1"}, "first 7 [DEV-1] operator clear=false",
 			"Marked DEV-1 first in run 7: each takes the next free builder ahead of the rest of the run. First now: DEV-1, DEV-2."},
 		{[]string{"first", "DEV-2", "DEV-1", "--run", "7"}, "first 7 [DEV-2 DEV-1] operator clear=false", "Marked DEV-2, DEV-1 first in run 7"},
@@ -695,6 +702,12 @@ func TestAPICommandUsageErrorsCallNothing(t *testing.T) {
 		{"drop", "DEV-1"},
 		{"drop", "DEV-1", "  "},
 		{"drop", "DEV-1", "a reason", "another"},
+		{"repair"},
+		{"repair", "release", "o/r"},
+		{"repair", "release", "o/r", "  "},
+		{"repair", "release", "DEV-1", "not a repo"},
+		{"repair", "end", "o/r", "a reason"},
+		{"repair", "release", "o/r", "a reason", "another"},
 		{"first"},
 		{"first", "DEV-1"}, // the run is named, never guessed
 		{"first", "--run", "latest", "DEV-1"},

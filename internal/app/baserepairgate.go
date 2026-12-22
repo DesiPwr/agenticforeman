@@ -18,7 +18,8 @@ type repairGate struct {
 }
 
 // FixFirst is why key waits for a fix ticket, empty when it waits for
-// none. A fix never waits for itself or another repo's fix.
+// none. A fix never waits for itself or another repo's fix, and a fix a
+// person took over, or whose wait an operator released, holds nothing.
 func (g repairGate) FixFirst(ctx context.Context, key string) (string, error) {
 	r, err := g.st.GetRun(ctx, g.runID)
 	if err != nil {
@@ -33,7 +34,7 @@ func (g repairGate) FixFirst(ctx context.Context, key string) (string, error) {
 		return "", err
 	}
 	for _, rep := range reps {
-		if rep.Ended || rep.Fix == "" || rep.Fix == key || !strings.EqualFold(rep.Repo, repo) {
+		if rep.Ended || rep.Fix == "" || rep.Fix == key || !strings.EqualFold(rep.Repo, repo) || handedOver(ctx, g.st, rep) != "" {
 			continue
 		}
 		return fmt.Sprintf("waits for the fix %s: %s of %s is red since %s, and its fix builds first", rep.Fix, rep.Base, rep.Repo, rep.Merge), nil
@@ -41,11 +42,51 @@ func (g repairGate) FixFirst(ctx context.Context, key string) (string, error) {
 	return "", nil
 }
 
+// handedOver is why rep's fix no longer holds the other tickets of its
+// repo, empty while it does: an operator released the wait, or a person
+// took the fix over, its ticket dropped, closed, parked by a decision (as
+// "fix it by hand" does) or held by hand. The base stays red either way,
+// and the repair stays open until it is green.
+func handedOver(ctx context.Context, st *store.Store, rep baseRepair) string {
+	if r := rep.Released; r != nil {
+		return fmt.Sprintf("released by %s (%s): a person is fixing it by hand", r.By, r.Reason)
+	}
+	t, ok := fixTicket(ctx, st, rep)
+	if ok && (t.State == scheduler.StateDropped || t.State == scheduler.StateClosed || scheduler.OutByPerson(t)) {
+		return "taken over: a person is fixing it by hand"
+	}
+	return ""
+}
+
+// fixTicket is rep's fix ticket where it now is, followed into the run a
+// resume moved it to, at most maxMoves times. One that cannot be read is
+// not found, and keeps holding its repo.
+func fixTicket(ctx context.Context, st *store.Store, rep baseRepair) (store.Ticket, bool) {
+	run := rep.FixRun
+	for range maxMoves {
+		if run == 0 {
+			return store.Ticket{}, false
+		}
+		t, err := st.GetTicket(ctx, run, rep.Fix)
+		if err != nil {
+			return store.Ticket{}, false
+		}
+		if t.State != scheduler.StateMoved {
+			return t, true
+		}
+		run = t.MovedTo
+	}
+	return store.Ticket{}, false
+}
+
 // repairLine is the epic page's line for rep while its base is red: since
-// which merge, and the fix, or where deciding on it stands.
-func repairLine(rep baseRepair) string {
+// which merge, and the fix, or where deciding on it stands. handed is why
+// the fix no longer holds its repo, when it does not.
+func repairLine(rep baseRepair, handed string) string {
 	fix := fmt.Sprintf("drafted, waiting for decision %d", rep.DecisionID)
 	switch {
+	case rep.Fix != "" && handed != "":
+		fix = rep.Fix + ", " + handed
 	case rep.Fix != "":
 		fix = rep.Fix
 	case rep.Outcome != "":
@@ -78,7 +119,7 @@ func (b *backend) repairLines(ctx context.Context, bases []watchedBase) []string
 			continue
 		}
 		if b.baseRed(ctx, w.Repo, w.Base, prs) != "" {
-			out = append(out, repairLine(rep))
+			out = append(out, repairLine(rep, handedOver(ctx, b.st, rep)))
 		}
 	}
 	return out
@@ -86,10 +127,11 @@ func (b *backend) repairLines(ctx context.Context, bases []watchedBase) []string
 
 // behindFix says whether w's pull request is posted for approval after a
 // fix ticket of its repo's red base: until the fix's own pull request is
-// posted or its ticket is done, others in that repo wait.
+// posted or its ticket is done, others in that repo wait, unless a person
+// took the fix over or released the wait.
 func (b *backend) behindFix(ctx context.Context, reps []baseRepair, w prWait) bool {
 	for _, rep := range reps {
-		if rep.Ended || rep.Fix == "" || rep.Fix == w.o.ticket.Key || !strings.EqualFold(rep.Repo, w.o.repo()) {
+		if rep.Ended || rep.Fix == "" || rep.Fix == w.o.ticket.Key || !strings.EqualFold(rep.Repo, w.o.repo()) || handedOver(ctx, b.st, rep) != "" {
 			continue
 		}
 		if !b.fixPosted(ctx, rep) {
