@@ -58,6 +58,9 @@ type baseRepair struct {
 	Flaky       string    `json:"flaky,omitempty"`
 	Jobs        []int64   `json:"jobs,omitempty"`
 	Ended       bool      `json:"ended,omitempty"`
+	// Released is an operator's release of the repo's wait for the fix,
+	// while the base stays red.
+	Released *repairRelease `json:"released,omitempty"`
 	// AutoRerun is why afm re-ran the failed jobs once by itself, with no
 	// decision yet: no failing test's package was changed by the merge
 	//. DecisionID stays zero until the re-run fails too.

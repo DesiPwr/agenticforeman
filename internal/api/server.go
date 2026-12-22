@@ -315,6 +315,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /tickets/{key}/hold", s.holdTicket)
 	mux.HandleFunc("POST /tickets/{key}/drop", s.dropTicket)
 	mux.HandleFunc("POST /tickets/{key}/rework", s.rework)
+	mux.HandleFunc("POST /repairs/release", s.releaseRepair)
 	mux.HandleFunc("GET /questions", s.questions)
 	mux.HandleFunc("GET /inbox", s.inbox)
 	mux.HandleFunc("POST /inbox/{id}/dismiss", s.dismissInbox)
