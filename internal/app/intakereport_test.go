@@ -217,6 +217,52 @@ func TestNoWorkDraftsNoTicket(t *testing.T) {
 	}
 }
 
+// A version with nothing to approve leaves the inbox however the person
+// decides on it, and on an epic that applies changes without asking.
+func TestEveryDecisionClearsAVersionWithNothingToDo(t *testing.T) {
+	t.Parallel()
+	for _, how := range []string{"approve", "dismiss", "auto apply"} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			f := builtShop(t)
+			if how == "auto apply" {
+				if _, err := f.b.SetEpicSettings(context.Background(), shopEpic, api.EpicSettings{AutoApply: true, By: "ann"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.newVersion(t, shopV10Next+"\n### 3 Checkout\n\nPayment takes cards.\n")
+			if how != "auto apply" {
+				f.decide(t, how)
+			}
+			if items := documentItems(t, f.b); len(items) != 0 {
+				t.Errorf("inbox = %+v, want the version gone", items)
+			}
+		})
+	}
+}
+
+// A ticket carrying a statement that became one another ticket already
+// carries is not moved onto it: its own statement is gone, so dropping it is
+// proposed, and until then the ticket is held.
+func TestAStatementReplacedByAnotherTicketsIsProposedForItsOwnTicket(t *testing.T) {
+	t.Parallel()
+	f := builtShop(t)
+	d := f.newVersion(t, "# Shop\n\nVersion: 1.1\n\n### 1 Cart\n\nPayment takes cards.\n\n### 2 Pay\n\nPayment takes cards.\n")
+	if got, want := reportLines(d), []string{"1 no work SHOP-1,SHOP-2"}; !slices.Equal(got, want) {
+		t.Errorf("report = %q, want %q", got, want)
+	}
+	if len(d.Proposals) != 1 || d.Proposals[0].Kind != "remove" || d.Proposals[0].Ticket != "SHOP-1" {
+		t.Fatalf("proposals = %+v, want SHOP-1's old statement removed", d.Proposals)
+	}
+	if !strings.Contains(d.Report[0].Why, "SHOP-1") {
+		t.Errorf("why = %q, want it to say what happens to SHOP-1", d.Report[0].Why)
+	}
+	held, err := staleHeld(context.Background(), f.b.st, []string{"SHOP-1", "SHOP-2"})
+	if err != nil || len(held) != 1 || held["SHOP-1"] == "" {
+		t.Errorf("held = %v, %v; want SHOP-1 only", held, err)
+	}
+}
+
 const shopV10Next = "# Shop\n\nVersion: 1.1\n\n### 1 Cart\n\nA cart holds items.\n\n### 2 Pay\n\nPayment takes cards.\n"
 
 // Whatever is decided, a done ticket is never moved, edited, commented on

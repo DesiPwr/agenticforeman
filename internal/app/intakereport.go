@@ -63,6 +63,12 @@ func (b *backend) clauseReport(ctx context.Context, old, upd *api.Clause, s inta
 	r.Tickets = orEmpty(slices.Compact(tickets))
 	if why, ok := s.Why[id]; ok {
 		r.Recommendation, r.Why = api.RecommendNoWork, why
+	} else if left, ok := s.Replaced[id]; ok {
+		// The new statement is built elsewhere; what these tickets carried is
+		// gone, so they are judged as a removal.
+		var why string
+		r.Recommendation, why = b.recommend(ctx, left, true)
+		r.Why = "another ticket carries the new statement; " + why
 	} else {
 		r.Recommendation, r.Why = b.recommend(ctx, r.Tickets, upd == nil)
 	}
@@ -122,6 +128,24 @@ func (b *backend) saveReport(ctx context.Context, id int64, report []api.ClauseR
 		return fmt.Errorf("keep intake %d's report: %w", id, err)
 	}
 	if _, err := b.st.AppendIntakeEvent(ctx, store.IntakeEvent{IntakeID: id, Kind: eventDeltaReport, Subject: "afm", Body: string(body)}); err != nil {
+		return err //nolint:wrapcheck // the store says what it was doing
+	}
+	return nil
+}
+
+// markDecided records that a person, or an epic set to apply changes without
+// asking, has decided on the new version d, once. A version taken in whole
+// has nothing to record.
+func (b *backend) markDecided(ctx context.Context, d store.IntakeDoc, by, said string) error {
+	if d.DeltaFrom == "" {
+		return nil
+	}
+	_, decided, err := b.versionRecord(ctx, d.ID)
+	if err != nil || decided {
+		return err
+	}
+	ev := store.IntakeEvent{IntakeID: d.ID, Kind: eventVersionDecided, Subject: cmpBy(by), Body: said}
+	if _, err := b.st.AppendIntakeEvent(ctx, ev); err != nil {
 		return err //nolint:wrapcheck // the store says what it was doing
 	}
 	return nil

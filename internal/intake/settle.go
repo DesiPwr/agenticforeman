@@ -15,10 +15,13 @@ type Carrying struct {
 // old clause's ledger entries to a new one (old id to new id), Carry records
 // the tickets that already carry a new clause, and Why says, by clause id
 // (the new one, or the old one of a removed clause), why it needs no work.
+// Replaced is, by new clause id, the tickets whose own statement that clause
+// dropped for one other tickets carry.
 type Settled struct {
-	Keep  map[string]string
-	Carry []Carrying
-	Why   map[string]string
+	Keep     map[string]string
+	Carry    []Carrying
+	Why      map[string]string
+	Replaced map[string][]string
 }
 
 // settling is one delta being settled.
@@ -27,6 +30,9 @@ type settling struct {
 	olds, news     []Clause
 	carriers       map[string][]string
 	out            Settled
+	// dropped are the old statements of replaced clauses, to be proposed as
+	// removed from their tickets.
+	dropped []Clause
 }
 
 // Settle takes out of d every change there is nothing to build for: a clause
@@ -36,7 +42,7 @@ type settling struct {
 // is the tickets carrying each old clause, by its id.
 func Settle(name, from, to string, d Delta, carriers map[string][]string) (Delta, Settled) {
 	s := &settling{name: name, from: from, to: to, olds: d.olds(), news: d.news(), carriers: carriers,
-		out: Settled{Keep: map[string]string{}, Why: map[string]string{}}}
+		out: Settled{Keep: map[string]string{}, Why: map[string]string{}, Replaced: map[string][]string{}}}
 	rest := Delta{Unchanged: d.Unchanged}
 	for _, p := range d.Changed {
 		if !s.changed(p) {
@@ -53,6 +59,7 @@ func Settle(name, from, to string, d Delta, carriers map[string][]string) (Delta
 			rest.Removed = append(rest.Removed, c)
 		}
 	}
+	rest.Removed = append(rest.Removed, s.dropped...)
 	return rest, s.out
 }
 
@@ -66,8 +73,36 @@ func (s *settling) changed(p Pair) bool {
 	if !s.covered(p.New, oldID) {
 		return false
 	}
-	s.out.Keep[oldID] = newID
+	s.leave(p.Old, newID)
 	return true
+}
+
+// leave decides where the tickets of old go, now the clause at newID says
+// what other tickets carry. They follow their statement when the new version
+// still makes it, and move to newID only when they all carry that already.
+// Otherwise they stay on the old clause, to have it removed.
+func (s *settling) leave(old Clause, newID string) {
+	oldID := ClauseID(s.name, s.from, old)
+	tickets := s.carriers[oldID]
+	switch {
+	case len(tickets) == 0:
+	case s.removed(old):
+		// The reason it gives is the clause's that now states it.
+		delete(s.out.Why, oldID)
+	case s.allCarry(tickets, newID):
+		s.out.Keep[oldID] = newID
+	default:
+		s.dropped = append(s.dropped, old)
+		s.out.Replaced[newID] = tickets
+		delete(s.out.Why, newID)
+	}
+}
+
+// allCarry says whether every ticket is recorded as carrying clause id.
+func (s *settling) allCarry(tickets []string, id string) bool {
+	return !slices.ContainsFunc(tickets, func(t string) bool {
+		return !slices.Contains(s.out.Carry, Carrying{Clause: id, Ticket: t})
+	})
 }
 
 // covered records n as carried by the tickets carrying what it says under

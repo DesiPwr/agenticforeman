@@ -220,6 +220,9 @@ func (b *backend) approveDoc(ctx context.Context, d store.IntakeDoc, by string) 
 			pending++
 		}
 	}
+	if err := b.markDecided(ctx, d, by, fmt.Sprintf("approved %s v%s", d.Name, d.Version)); err != nil {
+		return docApproval{}, err
+	}
 	if pending == 0 {
 		return out, nil
 	}

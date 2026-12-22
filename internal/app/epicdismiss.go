@@ -51,21 +51,34 @@ func (b *backend) DismissEpicChanges(ctx context.Context, epic, by, reason strin
 	}
 	out := api.EpicDismissal{Epic: epic, Dismissed: []int64{}}
 	for _, d := range docs {
-		ps, err := b.st.IntakeProposals(ctx, d.ID)
+		ids, err := b.dismissDoc(ctx, d, by, reason)
+		out.Dismissed = append(out.Dismissed, ids...)
 		if err != nil {
-			return out, apiErr(err)
-		}
-		for _, p := range ps {
-			if p.State != store.ProposalProposed {
-				continue
-			}
-			if err := b.dismiss(ctx, epic, p, by, reason); err != nil {
-				return out, err
-			}
-			out.Dismissed = append(out.Dismissed, p.ID)
+			return out, err
 		}
 	}
 	return out, nil
+}
+
+// dismissDoc closes every waiting change of one version and records that it
+// is decided, returning the changes closed.
+func (b *backend) dismissDoc(ctx context.Context, d store.IntakeDoc, by, reason string) ([]int64, error) {
+	ps, err := b.st.IntakeProposals(ctx, d.ID)
+	if err != nil {
+		return nil, apiErr(err)
+	}
+	var ids []int64
+	for _, p := range ps {
+		if p.State != store.ProposalProposed {
+			continue
+		}
+		if err := b.dismiss(ctx, d.Epic, p, by, reason); err != nil {
+			return ids, err
+		}
+		ids = append(ids, p.ID)
+	}
+	said := fmt.Sprintf("dismissed %s v%s: %s", d.Name, d.Version, reason)
+	return ids, b.markDecided(ctx, d, by, said)
 }
 
 func (b *backend) dismiss(ctx context.Context, epic string, p store.IntakeProposal, by, reason string) error {

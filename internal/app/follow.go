@@ -408,22 +408,16 @@ func (b *backend) decideVersion(ctx context.Context, id int64, option, reason, b
 	if err != nil {
 		return "", apiErr(err)
 	}
-	var said string
 	switch option {
 	case "approve":
-		said, err = b.approveVersion(ctx, d, by)
+		return b.approveVersion(ctx, d, by)
 	case "dismiss":
-		said, err = b.dismissVersion(ctx, d, by, reason)
-	default:
-		err = fmt.Errorf("a new version takes approve or dismiss, not %q: %w", option, api.ErrInvalid)
+		if _, err := b.dismissDoc(ctx, d, by, reason); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("dismissed %s v%s: %s", d.Name, d.Version, reason), nil
 	}
-	if err != nil {
-		return "", err
-	}
-	if _, err := b.st.AppendIntakeEvent(ctx, store.IntakeEvent{IntakeID: id, Kind: eventVersionDecided, Subject: by, Body: said}); err != nil {
-		return "", err //nolint:wrapcheck // the store says what it was doing
-	}
-	return said, nil
+	return "", fmt.Errorf("a new version takes approve or dismiss, not %q: %w", option, api.ErrInvalid)
 }
 
 // approveVersion approves every open change of d and says what came of it.
@@ -440,23 +434,6 @@ func (b *backend) approveVersion(ctx context.Context, d store.IntakeDoc, by stri
 		said += ": " + strings.Join(rest, "; ")
 	}
 	return said, nil
-}
-
-// dismissVersion dismisses every open change of d with the person's reason.
-func (b *backend) dismissVersion(ctx context.Context, d store.IntakeDoc, by, reason string) (string, error) {
-	ps, err := b.st.IntakeProposals(ctx, d.ID)
-	if err != nil {
-		return "", apiErr(err)
-	}
-	for _, p := range ps {
-		if p.State != store.ProposalProposed {
-			continue
-		}
-		if err := b.dismiss(ctx, d.Epic, p, by, reason); err != nil {
-			return "", err
-		}
-	}
-	return fmt.Sprintf("dismissed %s v%s: %s", d.Name, d.Version, reason), nil
 }
 
 // count is n with the noun that fits it.

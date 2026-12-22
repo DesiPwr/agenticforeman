@@ -610,7 +610,9 @@ and why the last try failed. A document whose text changed but whose version lin
 reported as "changed without a new version", there and in the inbox, and is not taken in.
 
 A version taken in whole is reviewed and then drafted. A delta's item lists the report above and
-offers approve and dismiss; it stays, even with nothing proposed, until a person decides.
+offers approve and dismiss; it stays, even with nothing proposed, until a person decides, there, with
+the epic's "Approve all", or with `afm intake dismiss --all --epic <key> --reason <why>`. An epic set
+to apply changes without asking decides for itself.
 
 #### Intake by epic
 
