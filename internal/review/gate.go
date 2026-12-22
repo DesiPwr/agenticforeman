@@ -255,32 +255,24 @@ type Slots interface {
 // start starts an agent of the request's role inside one of its slots, given
 // back when the turn ends.
 func (g *Gate) start(ctx context.Context, in Input, req runtime.Request) (runtime.Result, error) {
-	res, _, err := g.startCapped(ctx, in, req, 0)
-	return res, err
+	release, err := in.takeSlot(ctx, req.Agent.Role)
+	if err != nil {
+		return runtime.Result{}, err
+	}
+	defer release()
+	return g.agent.Start(ctx, req) //nolint:wrapcheck // callers wrap with which agent it was
 }
 
-// startCapped is start, stopping the agent once it has run for limit, not
-// counting the wait for its slot, and saying so: capped is true only when
-// the cap, and not ctx, ended it. A zero limit is no cap.
-func (g *Gate) startCapped(ctx context.Context, in Input, req runtime.Request, limit time.Duration) (runtime.Result, bool, error) {
-	if in.Slots != nil {
-		release, err := in.Slots.Take(ctx, in.Key, req.Agent.Role)
-		if err != nil {
-			return runtime.Result{}, false, fmt.Errorf("wait for %s: %w", req.Agent.Role, err)
-		}
-		defer release()
+// takeSlot waits for a free agent of role, and returns what gives it back.
+func (in Input) takeSlot(ctx context.Context, role string) (func(), error) {
+	if in.Slots == nil {
+		return func() {}, nil
 	}
-	if limit <= 0 {
-		res, err := g.agent.Start(ctx, req)
-		return res, false, err //nolint:wrapcheck // callers wrap with which agent it was
+	release, err := in.Slots.Take(ctx, in.Key, role)
+	if err != nil {
+		return nil, fmt.Errorf("wait for %s: %w", role, err)
 	}
-	capCtx, cancel := context.WithTimeout(ctx, limit)
-	defer cancel()
-	res, err := g.agent.Start(capCtx, req)
-	if err != nil && ctx.Err() == nil && errors.Is(capCtx.Err(), context.DeadlineExceeded) {
-		return runtime.Result{}, true, nil
-	}
-	return res, false, err //nolint:wrapcheck // callers wrap with which agent it was
+	return release, nil
 }
 
 // Outcome is how the gate ended. Rounds counts fix rounds the builder was
@@ -613,16 +605,17 @@ func (g *Gate) review(ctx context.Context, in Input, rr reviewRound) (gateVerdic
 	req := runtime.Request{Dir: in.Dir, Brief: g.cfg.ReviewerBrief, Prompt: prompt + publishNote(ctx, in) + requestedNote(reqs) + waiversNote(waivers), Args: args,
 		Env: in.Env, Agent: runtime.ReviewerFor(in.Key)}
 	began := time.Now()
-	res, capped, err := g.startCapped(ctx, in, req, g.gateCap())
+	passed := g.passedOnHead(ctx, in, rr.ran)
+	var v gateVerdict
+	capped, err := g.askReviewer(ctx, in, req, g.gateCap(), func(reply string, earlier []string) (err error) {
+		v, err = g.parseReview(reply, in.Allowed, passed, earlier)
+		return err
+	})
 	if capped {
 		return gateVerdict{incomplete: g.pastCap(ctx, in, rr, began)}, nil
 	}
 	if err != nil {
-		return gateVerdict{}, fmt.Errorf("review %s: reviewer: %w", in.Key, err)
-	}
-	v, err := g.parseReview(res.Text, in.Allowed, g.passedOnHead(ctx, in, rr.ran))
-	if err != nil {
-		return gateVerdict{}, fmt.Errorf("review %s: %w", in.Key, err)
+		return gateVerdict{}, err
 	}
 	changed, err := changedFiles(ctx, in.Dir, in.Base)
 	if err != nil {
@@ -644,10 +637,11 @@ func (g *Gate) review(ctx context.Context, in Input, rr reviewRound) (gateVerdic
 
 // parseReview reads the reviewer's findings, and the gate skill's marker
 // and what it could not run when there is one, less what the pack or
-// allowed lets it skip.
-func (g *Gate) parseReview(text string, allowed []Allowance, passed []gatenotes.Check) (gateVerdict, error) {
+// allowed lets it skip. earlier are this round's unreadable replies, whose
+// word on what did not run still counts.
+func (g *Gate) parseReview(text string, allowed []Allowance, passed []gatenotes.Check, earlier []string) (gateVerdict, error) {
 	if g.cfg.GateSkill != "" {
-		v, err := parseGate(text)
+		v, err := parseGate(text, earlier...)
 		return sortNotRun(v, g.cfg.GateMaySkip, g.cfg.GateMustRun, allowed, passed), err
 	}
 	findings, err := ParseFindings(text)
