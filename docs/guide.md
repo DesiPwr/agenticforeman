@@ -567,6 +567,9 @@ carrying only the change. A ticket in progress also gets a comment naming the fo
 is told, and the follow-up waits for it. A finished ticket (merged by afm, done, or in QA) is not
 moved, edited, commented on or resumed.
 
+When the pack files review questions as tracker tickets, a new version's questions stay in afm's
+inbox until the version is decided, and are filed after that.
+
 A ticket created for a new version goes under the epic and to the epic's assignee. When the epic has
 no assignee, cannot be read as a ticket, or the tracker cannot assign, the ticket is left unassigned
 and the answer says why.

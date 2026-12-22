@@ -50,7 +50,7 @@ func (b *backend) reviewIntake(ctx context.Context, rt intake.Runner, p pack.Pac
 
 // fileQuestions files intake questions with no question ticket in the
 // pack's tracker, each blocking its epic, when the pack sends questions
-// there.
+// there. A new version's wait in afm until a person has decided on it.
 func (b *backend) fileQuestions(ctx context.Context, p pack.Pack, qs []store.PersonDecision) error {
 	if p.Intake.Questions != pack.QuestionsTracker {
 		return nil
@@ -61,6 +61,10 @@ func (b *backend) fileQuestions(ctx context.Context, p pack.Pack, qs []store.Per
 		_, err := d.OneLine()
 		return d.TrackerKey != "" || err != nil
 	})
+	qs, err := b.decidedOnly(ctx, qs)
+	if err != nil {
+		return err
+	}
 	if len(qs) == 0 {
 		return nil
 	}
@@ -71,6 +75,42 @@ func (b *backend) fileQuestions(ctx context.Context, p pack.Pack, qs []store.Per
 	q := tracker.Query{Team: p.Tracker.Team, Project: p.Tracker.Project}
 	_, err = decision.FileQuestions(ctx, b.st, f, q, qs, decision.Filing{Now: b.now(), Because: decision.BecauseIntake})
 	return err //nolint:wrapcheck // decision errors name the decision
+}
+
+// decidedOnly leaves out the questions of a new version nobody has decided
+// on: nothing is created in the tracker before that.
+func (b *backend) decidedOnly(ctx context.Context, qs []store.PersonDecision) ([]store.PersonDecision, error) {
+	var out []store.PersonDecision
+	for _, q := range qs {
+		waiting, err := b.awaitingDecision(ctx, q.IntakeID)
+		if err != nil {
+			return nil, err
+		}
+		if !waiting {
+			out = append(out, q)
+		}
+	}
+	return out, nil
+}
+
+// awaitingDecision says whether intake id is a new version a person has yet
+// to decide on: a change it proposed is open, or it proposed none and its
+// report has not been answered.
+func (b *backend) awaitingDecision(ctx context.Context, id int64) (bool, error) {
+	d, err := b.st.GetIntake(ctx, id)
+	if err != nil || d.DeltaFrom == "" {
+		return false, err //nolint:wrapcheck // the store says what it was doing
+	}
+	ps, err := b.st.IntakeProposals(ctx, id)
+	if err != nil {
+		return false, err //nolint:wrapcheck // the store says what it was doing
+	}
+	if len(ps) > 0 {
+		open := func(p store.IntakeProposal) bool { return p.State == store.ProposalProposed }
+		return slices.ContainsFunc(ps, open), nil
+	}
+	_, decided, err := b.versionRecord(ctx, id)
+	return !decided, err
 }
 
 // questionFiler opens p's tracker to file question tickets.

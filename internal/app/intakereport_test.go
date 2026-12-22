@@ -10,7 +10,9 @@ import (
 	"testing"
 
 	"github.com/DesiPwr/agenticforeman/internal/api"
+	"github.com/DesiPwr/agenticforeman/internal/decision"
 	"github.com/DesiPwr/agenticforeman/internal/drafts"
+	"github.com/DesiPwr/agenticforeman/internal/intake"
 	"github.com/DesiPwr/agenticforeman/internal/pack"
 	"github.com/DesiPwr/agenticforeman/internal/scheduler"
 	"github.com/DesiPwr/agenticforeman/internal/store"
@@ -96,6 +98,33 @@ func TestANewVersionChangesNothingInTheTracker(t *testing.T) {
 		t.Errorf("tracker changed by taking the version in:\nbefore %q\nafter  %q", before, after)
 	}
 	f.notResumed(t, "SHOP-2")
+}
+
+// A pack that files review questions as tickets holds a new version's until
+// the person has decided on the version.
+func TestANewVersionsQuestionsAreFiledOnlyOnceItIsDecided(t *testing.T) {
+	t.Parallel()
+	f := builtShop(t)
+	tr := &questionTracker{}
+	f.b.cfg.Pack.Intake.Questions = pack.QuestionsTracker
+	f.b.cfg.Questions = func(pack.Pack) (decision.Filer, error) { return tr, nil }
+	f.agents.writes[intake.RoleReview] = map[string]string{intake.QuestionsFile: `{"answered": [], "questions": [
+		{"id": "Q1", "question": "Which wallets?", "owner": "product", "options": ["All", "One"], "recommended": 1,
+		 "clauses": ["shop@v1.1#2.s1"]}]}`}
+	f.newVersion(t, shopV11)
+	if err := f.b.fileIntakeQuestions(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(tr.filed) != 0 {
+		t.Fatalf("filed %d tickets before anyone decided, want none", len(tr.filed))
+	}
+	f.approveAll(t)
+	if err := f.b.fileIntakeQuestions(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(tr.filed) != 1 {
+		t.Errorf("filed %d after the decision, want the question", len(tr.filed))
+	}
 }
 
 func reportLine(r api.ClauseReport) string {
