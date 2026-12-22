@@ -250,7 +250,9 @@ func (j *job) steps(ctx context.Context) (github.PR, error) {
 func (j *job) buildStep(ctx context.Context) error {
 	if p := j.prev; p != nil && p.reviewNext {
 		j.s.log.Info("the ticket's next step is its review, so no builder starts", "ticket", j.t.Key)
-		j.summary = p.summary
+		// The stalled job's own session, never one looked up in the
+		// store, which also holds sessions that live on workers.
+		j.summary, j.session = p.summary, p.session
 		return nil
 	}
 	j.step(ctx, store.StepBuild)
@@ -325,6 +327,10 @@ func (j *job) gate(ctx context.Context) error {
 		// afm pushes and writes the pull request only after the gate
 		// passes, so the gate judges the text it will publish.
 		PR: j.ownPR(), Summary: j.summary, Published: j.published,
+		BuilderTurn: func(ctx context.Context, res runtime.Result) { j.record(context.WithoutCancel(ctx), res) },
+		FreshBuilder: func(ctx context.Context) (string, string) {
+			return j.freshBrief(ctx, refs), builderPrompt(j.t)
+		},
 	})
 	j.summary = cmp.Or(outcome.Summary, j.summary)
 	if err != nil {
@@ -515,28 +521,14 @@ func (j *job) afterRefusal(ctx context.Context, err error, p *pushRounds) error 
 // crashed, and once if it ended without a report, as the design's failure
 // table says.
 func (j *job) buildTurns(ctx context.Context) (*runtime.Report, error) {
-	s := j.s
 	j.readTicket(ctx)
-	contracts, err := s.contractsToWrite(ctx, j.t)
-	if err != nil {
-		return nil, err
-	}
-	onBase, err := s.builtOnBase(ctx, j.t.Key)
-	if err != nil {
-		return nil, err
-	}
-	elsewhere, err := s.frozenElsewhere(ctx, j.t.Key)
-	if err != nil {
-		return nil, err
-	}
 	refs, err := j.references(ctx)
 	if err != nil {
 		return nil, err
 	}
-	brief := builderBrief(j.sb, j.lane().CommitShape, contracts, onBase) + frozenElsewhereBrief(elsewhere) + reference.Brief(refs)
-	if set, ok := j.checkSet(); ok {
-		j.recordChecks(ctx, set)
-		brief += checksBrief(set)
+	brief, err := j.brief(ctx, refs)
+	if err != nil {
+		return nil, err
 	}
 	res, err := j.firstTurn(ctx, runtime.Request{
 		Dir: j.sb.Dir, Brief: brief + retryBrief(j.prev) + j.notes(), Prompt: builderPrompt(j.t), Args: j.builderArgs(ctx),
@@ -544,6 +536,40 @@ func (j *job) buildTurns(ctx context.Context) (*runtime.Report, error) {
 	})
 	j.record(ctx, res)
 	return j.turnsEnded(ctx, res, err)
+}
+
+// brief is the role a new builder of the job's ticket is given.
+func (j *job) brief(ctx context.Context, refs []reference.Checked) (string, error) {
+	s := j.s
+	contracts, err := s.contractsToWrite(ctx, j.t)
+	if err != nil {
+		return "", err
+	}
+	onBase, err := s.builtOnBase(ctx, j.t.Key)
+	if err != nil {
+		return "", err
+	}
+	elsewhere, err := s.frozenElsewhere(ctx, j.t.Key)
+	if err != nil {
+		return "", err
+	}
+	brief := builderBrief(j.sb, j.lane().CommitShape, contracts, onBase) + frozenElsewhereBrief(elsewhere) + reference.Brief(refs)
+	if set, ok := j.checkSet(); ok {
+		j.recordChecks(ctx, set)
+		brief += checksBrief(set)
+	}
+	return brief, nil
+}
+
+// freshBrief is brief for a gate fix round, which goes on without the
+// contracts when they cannot be read rather than hold the ticket.
+func (j *job) freshBrief(ctx context.Context, refs []reference.Checked) string {
+	brief, err := j.brief(ctx, refs)
+	if err != nil {
+		j.s.log.Warn("read the contracts for a new builder's brief", "ticket", j.t.Key, "err", err)
+		brief = builderBrief(j.sb, j.lane().CommitShape, nil, nil) + reference.Brief(refs)
+	}
+	return brief + j.notes()
 }
 
 // turnsEnded judges how a builder's turn ended. A claim kept waiting ends

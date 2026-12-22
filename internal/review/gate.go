@@ -1,8 +1,9 @@
 // Package review is the gate a built branch passes before it gets a pull
 // request: the repo's checks first, then QA against the ticket's criteria,
 // then a reviewer agent. Failed checks, QA findings and must-fix review
-// findings go back to the same builder session for a fixed number of rounds;
-// after that the ticket stalls with what is still open.
+// findings go back to the same builder session for a fixed number of rounds,
+// or to a new builder when no session was recorded; after that the ticket
+// stalls with what is still open.
 package review
 
 import (
@@ -225,6 +226,12 @@ type Input struct {
 	// a summary, with its own sections, which QA and the reviewer judge the
 	// pull request's text by. Nil shows the summary itself.
 	Published func(ctx context.Context, summary string) string
+	// BuilderTurn, when set, is given each builder turn the gate ran, so
+	// its session is recorded for later turns.
+	BuilderTurn func(ctx context.Context, res runtime.Result)
+	// FreshBuilder, when set, gives the builder's brief and the ticket's
+	// text for a fix round that has no session to resume.
+	FreshBuilder func(ctx context.Context) (brief, ticket string)
 	// changed is the note of a change not yet given to the builder.
 	changed string
 }
@@ -360,7 +367,7 @@ func (g *Gate) Run(ctx context.Context, in Input) (Outcome, error) {
 			out.Summary = in.Summary
 			return out, err
 		}
-		summary, err := g.fix(ctx, in, takeChanged(&in)+fix)
+		summary, err := g.fix(ctx, &in, takeChanged(&in)+fix)
 		if err != nil {
 			return Outcome{Rounds: round, Summary: in.Summary}, err
 		}
@@ -487,11 +494,24 @@ func settled(out Outcome, incomplete string, aside []Finding, waits []Requested)
 }
 
 // fix resumes the builder's own session, so it fixes with its context
-// intact, and returns the summary its report gave, if any.
-func (g *Gate) fix(ctx context.Context, in Input, prompt string) (string, error) {
-	req := runtime.Request{Dir: in.Dir, SessionID: in.BuilderSession, Prompt: prompt, Args: readArgs(g.cfg.BuilderArgs, in),
+// intact, or starts a new builder when none was recorded, and returns the
+// summary its report gave, if any. The session it ran in is the one later
+// rounds resume.
+func (g *Gate) fix(ctx context.Context, in *Input, prompt string) (string, error) {
+	req := runtime.Request{Dir: in.Dir, SessionID: in.BuilderSession, Prompt: prompt, Args: readArgs(g.cfg.BuilderArgs, *in),
 		Agent: runtime.BuilderFor(in.Key)}
-	res, err := g.agent.Resume(ctx, req)
+	turn := g.agent.Resume
+	if in.BuilderSession == "" {
+		turn, req = g.agent.Start, freshBuilder(ctx, *in, req)
+	}
+	res, err := turn(ctx, req)
+	// A turn that failed, such as at its time cap, still has its session.
+	if res.SessionID != "" {
+		in.BuilderSession = res.SessionID
+		if in.BuilderTurn != nil {
+			in.BuilderTurn(ctx, res)
+		}
+	}
 	if err != nil {
 		return "", fmt.Errorf("review %s: builder fix round: %w", in.Key, err)
 	}
@@ -499,6 +519,18 @@ func (g *Gate) fix(ctx context.Context, in Input, prompt string) (string, error)
 		return "", nil
 	}
 	return strings.TrimSpace(res.Report.Summary), nil
+}
+
+// freshBuilder is req for a builder that has not seen the ticket: the fix
+// prompt after what the ticket is and where its work is.
+func freshBuilder(ctx context.Context, in Input, req runtime.Request) runtime.Request {
+	ticket := fmt.Sprintf("Ticket %s\n\n## Acceptance criteria\n\n%s", in.Key, in.Criteria)
+	if in.FreshBuilder != nil {
+		req.Brief, ticket = in.FreshBuilder(ctx)
+	}
+	req.Prompt = "You are taking over this ticket from a builder whose session was not recorded. " +
+		"Its work is on the branch in this worktree: build on it.\n\n" + ticket + "\n\n" + req.Prompt
+	return req
 }
 
 // qa starts a fresh QA agent in the worktree, which checks the branch
