@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -53,7 +54,9 @@ func (a Approval) Approved() bool { return len(a.Approvers) > 0 && len(a.Changes
 // own are re-run, but on a base branch they say nothing about its code
 // .
 type Checks struct {
-	Total     int
+	Total int
+	// Names are every check read, so who counts them can say which.
+	Names     []string
 	Pending   int
 	Failing   []string // names of completed runs that did not pass
 	Cancelled []string
@@ -171,8 +174,7 @@ func (c *Client) reviews(ctx context.Context, number int) (Approval, bool, error
 	return a, changed, nil
 }
 
-// Checks reads the check runs and commit statuses on a commit. Only the
-// first 100 of each are read.
+// Checks reads the check runs and commit statuses on a commit.
 func (c *Client) Checks(ctx context.Context, sha string) (Checks, error) {
 	ch, _, err := c.checks(ctx, sha)
 	return ch, err
@@ -193,6 +195,7 @@ func (c *Client) checks(ctx context.Context, sha string) (Checks, bool, error) {
 func countChecks(all []ciCheck) Checks {
 	ch := Checks{Total: len(all)}
 	for _, x := range all {
+		ch.Names = append(ch.Names, x.name)
 		switch {
 		case x.pending:
 			ch.Pending++
@@ -219,71 +222,183 @@ func (c *Client) allChecks(ctx context.Context, sha string) ([]ciCheck, bool, er
 	return append(runs, st...), runsChanged || statusChanged, nil
 }
 
+// checkPageSize is how many checks GitHub lists to a page, and
+// maxCheckPages bounds the pages of them one commit is read to.
+const (
+	checkPageSize = 100
+	maxCheckPages = 30
+)
+
+// everyPage reads every page of one of a commit's check lists: add takes a
+// page into the list and returns how many it held. A check left unread
+// could be a failure, so more pages than the bound is an error rather than
+// a shorter list.
+func everyPage[T any](ctx context.Context, c *Client, sha, path string, add func(T) int) (changed bool, err error) {
+	for n := 1; n <= maxCheckPages; n++ {
+		at := path
+		if n > 1 {
+			at = fmt.Sprintf("%s&page=%d", path, n)
+		}
+		var v T
+		moved, err := c.getSettled(ctx, at, c.headStamp(sha), &v)
+		if err != nil {
+			return false, err
+		}
+		changed = changed || moved
+		if add(v) < checkPageSize {
+			return changed, nil
+		}
+	}
+	return false, fmt.Errorf("more than %d on one commit", maxCheckPages*checkPageSize)
+}
+
+// statusPage is a page of GitHub's combined status of a commit.
+type statusPage struct {
+	Statuses []struct {
+		Context string `json:"context"`
+		State   string `json:"state"`
+	} `json:"statuses"`
+}
+
 // statuses reads a commit's statuses, the latest for each context.
 func (c *Client) statuses(ctx context.Context, sha string) ([]ciCheck, bool, error) {
-	var v struct {
-		Statuses []struct {
-			Context string `json:"context"`
-			State   string `json:"state"`
-		} `json:"statuses"`
-	}
-	path := fmt.Sprintf("repos/%s/commits/%s/status?per_page=100", c.repo, sha)
-	changed, err := c.getSettled(ctx, path, c.headStamp(sha), &v)
+	var out []ciCheck
+	path := fmt.Sprintf("repos/%s/commits/%s/status?per_page=%d", c.repo, sha, checkPageSize)
+	changed, err := everyPage(ctx, c, sha, path, func(v statusPage) int {
+		for _, s := range v.Statuses {
+			// Anything but success or pending is failure or error.
+			out = append(out, ciCheck{name: s.Context, pending: s.State == "pending", failed: s.State != "success" && s.State != "pending"})
+		}
+		return len(v.Statuses)
+	})
 	if err != nil {
 		return nil, false, fmt.Errorf("statuses on %s: %w", sha, err)
-	}
-	out := make([]ciCheck, 0, len(v.Statuses))
-	for _, s := range v.Statuses {
-		// Anything but success or pending is failure or error.
-		out = append(out, ciCheck{name: s.Context, pending: s.State == "pending", failed: s.State != "success" && s.State != "pending"})
 	}
 	return out, changed, nil
 }
 
-// checkRuns reads a commit's check runs, the newest of each name.
+// checkRuns reads a commit's check runs, one of each name: see headRuns.
 func (c *Client) checkRuns(ctx context.Context, sha string) ([]ciCheck, bool, error) {
 	runs, changed, err := c.everyCheckRun(ctx, sha)
 	if err != nil {
 		return nil, false, err
 	}
-	return newestRuns(runs), changed, nil
+	out, err := c.headRuns(ctx, sha, runs)
+	if err != nil {
+		return nil, false, err
+	}
+	return out, changed, nil
+}
+
+// checkRunPage is a page of a commit's check runs.
+type checkRunPage struct {
+	CheckRuns []struct {
+		ID         int64     `json:"id"`
+		Name       string    `json:"name"`
+		Status     string    `json:"status"`
+		Conclusion string    `json:"conclusion"`
+		Started    time.Time `json:"started_at"`
+		Completed  time.Time `json:"completed_at"`
+		App        struct {
+			Slug string `json:"slug"`
+		} `json:"app"`
+		Suite struct {
+			ID int64 `json:"id"`
+		} `json:"check_suite"`
+	} `json:"check_runs"`
 }
 
 // everyCheckRun reads a commit's check runs, every run of each name. A run
 // GitHub Actions made has its job's id, which is the check run's own.
 func (c *Client) everyCheckRun(ctx context.Context, sha string) ([]ciCheck, bool, error) {
-	var v struct {
-		CheckRuns []struct {
-			ID         int64     `json:"id"`
-			Name       string    `json:"name"`
-			Status     string    `json:"status"`
-			Conclusion string    `json:"conclusion"`
-			Started    time.Time `json:"started_at"`
-			Completed  time.Time `json:"completed_at"`
-			App        struct {
-				Slug string `json:"slug"`
-			} `json:"app"`
-			Suite struct {
-				ID int64 `json:"id"`
-			} `json:"check_suite"`
-		} `json:"check_runs"`
-	}
-	path := fmt.Sprintf("repos/%s/commits/%s/check-runs?per_page=100", c.repo, sha)
-	changed, err := c.getSettled(ctx, path, c.headStamp(sha), &v)
+	var out []ciCheck
+	path := fmt.Sprintf("repos/%s/commits/%s/check-runs?per_page=%d", c.repo, sha, checkPageSize)
+	changed, err := everyPage(ctx, c, sha, path, func(v checkRunPage) int {
+		for _, r := range v.CheckRuns {
+			x := ciCheck{name: r.Name, pending: r.Status != "completed", started: r.Started, completed: r.Completed, id: r.ID, app: r.App.Slug}
+			x.failed = !x.pending && r.Conclusion != "success" && r.Conclusion != "neutral" && r.Conclusion != "skipped"
+			x.cancelled = x.failed && r.Conclusion == "cancelled"
+			if r.App.Slug == "github-actions" {
+				x.jobID, x.suite = r.ID, r.Suite.ID
+			}
+			out = append(out, x)
+		}
+		return len(v.CheckRuns)
+	})
 	if err != nil {
 		return nil, false, fmt.Errorf("checks on %s: %w", sha, err)
 	}
-	out := make([]ciCheck, 0, len(v.CheckRuns))
-	for _, r := range v.CheckRuns {
-		x := ciCheck{name: r.Name, pending: r.Status != "completed", started: r.Started, completed: r.Completed, id: r.ID, app: r.App.Slug}
-		x.failed = !x.pending && r.Conclusion != "success" && r.Conclusion != "neutral" && r.Conclusion != "skipped"
-		x.cancelled = x.failed && r.Conclusion == "cancelled"
-		if r.App.Slug == "github-actions" {
-			x.jobID, x.suite = r.ID, r.Suite.ID
-		}
-		out = append(out, x)
-	}
 	return out, changed, nil
+}
+
+// headRuns is one run of each check name on commit sha: the newest, unless
+// a job of that name in another workflow, or started by another event,
+// stands worse, as a newer pass says nothing about its failure. When GitHub
+// will not show the workflow runs, the newest of the name stands.
+func (c *Client) headRuns(ctx context.Context, sha string, runs []ciCheck) ([]ciCheck, error) {
+	newest := newestRuns(runs)
+	stands := map[string]int{}
+	for _, r := range newest {
+		stands[r.name] = severity(r)
+	}
+	// The workflow runs are read only when a run left out could matter.
+	if !slices.ContainsFunc(runs, func(r ciCheck) bool { return r.suite != 0 && severity(r) > stands[r.name] }) {
+		return newest, nil
+	}
+	suites, err := c.suiteRuns(ctx, sha)
+	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrForbidden) {
+		return newest, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return worstOfEachName(runs, suites), nil
+}
+
+// severity ranks what a run says of its check, the worst highest.
+func severity(r ciCheck) int {
+	switch {
+	case r.failed && !r.cancelled:
+		return 3
+	case r.pending:
+		return 2
+	case r.cancelled:
+		return 1
+	}
+	return 0
+}
+
+// worstOfEachName takes the newest run of each name in each app, workflow
+// and event, and of those the worst standing one of each name.
+func worstOfEachName(runs []ciCheck, suites map[int64]suiteRun) []ciCheck {
+	type source struct {
+		app string
+		run suiteRun
+	}
+	var sources []source
+	of := map[source][]ciCheck{}
+	for _, r := range runs {
+		k := source{app: r.app, run: suites[r.suite]}
+		if _, seen := of[k]; !seen {
+			sources = append(sources, k)
+		}
+		of[k] = append(of[k], r)
+	}
+	at := map[string]int{}
+	var out []ciCheck
+	for _, k := range sources {
+		for _, r := range newestRuns(of[k]) {
+			i, seen := at[r.name]
+			switch {
+			case !seen:
+				at[r.name] = len(out)
+				out = append(out, r)
+			case severity(r) > severity(out[i]):
+				out[i] = r
+			}
+		}
+	}
+	return out
 }
 
 // newestRuns keeps each check's newest run, in the order the names first
