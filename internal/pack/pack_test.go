@@ -351,31 +351,31 @@ func TestLoadReadsDiskThresholds(t *testing.T) {
 	}
 }
 
-// The README's example is what an operator copies, so it must load.
+// The guide's example is what an operator copies, so it must load.
 func TestReadmeExampleLoads(t *testing.T) {
-	raw, err := os.ReadFile("../../README.md")
+	raw, err := os.ReadFile("../../docs/guide.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, section, ok := strings.Cut(string(raw), "\n## Packs\n")
 	if !ok {
-		t.Fatal("README has no ## Packs section")
+		t.Fatal("the guide has no ## Packs section")
 	}
 	_, example, ok := strings.Cut(section, "```toml\n")
 	if !ok {
-		t.Fatal("README's Packs section has no toml example")
+		t.Fatal("the guide's Packs section has no toml example")
 	}
 	example, _, _ = strings.Cut(example, "```")
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, FileName), example)
 	p, err := Load(dir)
 	if err != nil {
-		t.Fatalf("the README's example pack does not load: %v", err)
+		t.Fatalf("the guide's example pack does not load: %v", err)
 	}
 	if p.Tracker.Kind != KindCommand || p.Statuses.Review != "Code Review" || len(p.Setup) != 2 || p.Setup[1].Fix != "brew install jq" ||
 		p.Git.BranchName("J-7", "fix(unlock): Unlock keeps badge") != "fix/J-7-unlock-keeps-badge" ||
 		p.Git.PRTitle("J-7", "fix(unlock): Unlock keeps badge") != "fix(unlock): J-7 Unlock keeps badge" {
-		t.Errorf("the README's example loaded as %+v", p)
+		t.Errorf("the guide's example loaded as %+v", p)
 	}
 }
 
