@@ -71,6 +71,7 @@ func (s *Scheduler) applyAction(ctx context.Context, a *applying, n int, act sto
 	if !canGet || !canWrite {
 		return errors.New("the tracker cannot read and rewrite criteria, so a person must make this change")
 	}
+	act.Criteria = asTicketsHave(ctx, g, act.Criteria, act.From, act.To)
 	to, err := s.actionTarget(ctx, a, n, act, g, w)
 	if err != nil {
 		return err
@@ -94,6 +95,16 @@ func (s *Scheduler) applyAction(ctx context.Context, a *applying, n int, act sto
 // should.
 func (s *Scheduler) actionTarget(ctx context.Context, a *applying, n int, act store.TrackerAction, g ticketGetter, w tracker.DescriptionWriter) (string, error) {
 	filed := s.actionFiled(ctx, a.d.ID, n)
+	if act.Files() && filed == "" {
+		var err error
+		if filed, err = handFiled(ctx, g, a.d, act); err != nil {
+			return "", err
+		}
+		if filed != "" {
+			s.recordStep(ctx, appliedBody{Decision: a.d.ID, Ticket: cmp.Or(act.From, a.d.Tickets[0]), By: a.d.AnsweredBy, Step: StepFiled,
+				Action: n, Detail: fmt.Sprintf("Took %s, filed by hand, as the ticket for decision %d.", filed, a.d.ID), Filed: filed})
+		}
+	}
 	there := filed != "" || (!act.Files() && onTicket(ctx, g, act.To, act.Criteria) == nil)
 	if act.From != "" && !there {
 		if err := onTicket(ctx, g, act.From, act.Criteria); err != nil {
@@ -187,8 +198,8 @@ func onTicket(ctx context.Context, g ticketGetter, key string, criteria []string
 	}
 	items := tracker.CriteriaItems(t.Description)
 	for _, c := range criteria {
-		if !slices.ContainsFunc(items, func(i string) bool { return sameCriterion(i, c) }) {
-			return fmt.Errorf("%q is not one of %s's criteria", c, key)
+		if _, err := tracker.FindQuoted(items, c); err != nil {
+			return fmt.Errorf("%q is not one of %s's criteria: %w", c, key, err)
 		}
 	}
 	return nil
@@ -200,7 +211,12 @@ func editItems(ctx context.Context, g ticketGetter, w tracker.DescriptionWriter,
 	if err != nil {
 		return fmt.Errorf("read %s: %w", key, err)
 	}
-	items := edit(tracker.CriteriaItems(t.Description))
+	had := tracker.CriteriaItems(t.Description)
+	items := edit(slices.Clone(had))
+	// Nothing to change, as after a person made it by hand: no write.
+	if slices.Equal(had, items) {
+		return nil
+	}
 	if err := w.SetDescription(ctx, key, tracker.ReplaceCriteria(t.Description, "* "+strings.Join(items, "\n* "))); err != nil {
 		return fmt.Errorf("rewrite %s's criteria: %w", key, err)
 	}
@@ -209,17 +225,21 @@ func editItems(ctx context.Context, g ticketGetter, w tracker.DescriptionWriter,
 
 func addCriteria(items, criteria []string) []string {
 	for _, c := range criteria {
-		if !slices.ContainsFunc(items, func(i string) bool { return sameCriterion(i, c) }) {
+		if _, err := tracker.FindQuoted(items, c); err != nil {
 			items = append(items, c)
 		}
 	}
 	return items
 }
 
+// dropCriteria takes out of items the one each of criteria quotes.
 func dropCriteria(items, criteria []string) []string {
-	return slices.DeleteFunc(items, func(i string) bool {
-		return slices.ContainsFunc(criteria, func(c string) bool { return sameCriterion(i, c) })
-	})
+	for _, c := range criteria {
+		if found, err := tracker.FindQuoted(items, c); err == nil {
+			items = slices.DeleteFunc(items, func(i string) bool { return i == found })
+		}
+	}
+	return items
 }
 
 // readBack checks the tracker now has the criteria on to and none of them
@@ -235,10 +255,11 @@ func readBack(ctx context.Context, g ticketGetter, from, to string, criteria []s
 	if err != nil {
 		return fmt.Errorf("read back %s: %w", from, err)
 	}
-	if left := slices.DeleteFunc(tracker.CriteriaItems(t.Description), func(i string) bool {
-		return !slices.ContainsFunc(criteria, func(c string) bool { return sameCriterion(i, c) })
-	}); len(left) > 0 {
-		return fmt.Errorf("read back: %s still has %q", from, left)
+	items := tracker.CriteriaItems(t.Description)
+	for _, c := range criteria {
+		if left, err := tracker.FindQuoted(items, c); err == nil {
+			return fmt.Errorf("read back: %s still has %q", from, left)
+		}
 	}
 	return nil
 }
@@ -260,24 +281,6 @@ func (s *Scheduler) readCriteria(ctx context.Context, key string) (string, error
 // The same words as last time mean the failure was reported already.
 func unappliedWhy(d store.PersonDecision, err error) string {
 	return fmt.Sprintf("applying option %d in the tracker failed: %v. Its tickets stay held; answer it again once the tracker is fixed.", d.Answer, err)
-}
-
-// reportFailedActions says on each of d's tickets, once, that the chosen
-// option's tracker changes failed and what to do by hand.
-func (s *Scheduler) reportFailedActions(ctx context.Context, d store.PersonDecision, err error) {
-	if d.ApplyError == unappliedWhy(d, err) {
-		return
-	}
-	var todo []string
-	for _, act := range d.Actions {
-		if act.Option == d.Answer {
-			todo = append(todo, actionWhat(act))
-		}
-	}
-	for _, key := range d.Tickets {
-		s.comment(ctx, key, fmt.Sprintf("afm could not apply decision %d's tracker changes: %v.\n\nThe decision is open again in afm's inbox, and afm does not try it again until it is answered. "+
-			"To do it by hand instead: %s. Then answer option %d again: afm sees what is done and carries on.", d.ID, err, strings.Join(todo, "; "), d.Answer))
-	}
 }
 
 // reopenUnapplied puts a decision whose tracker changes failed back to its

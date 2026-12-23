@@ -474,16 +474,6 @@ func (s *Scheduler) unblockBy(ctx context.Context, d store.PersonDecision) {
 	}
 }
 
-// sameCriterion reports whether two criteria are the same once case,
-// punctuation and spacing are set aside.
-func sameCriterion(a, b string) bool {
-	return strings.Join(strings.FieldsFunc(strings.ToLower(a), notWord), " ") == strings.Join(strings.FieldsFunc(strings.ToLower(b), notWord), " ")
-}
-
-func notWord(r rune) bool {
-	return (r < 'a' || r > 'z') && (r < '0' || r > '9') && r <= 127
-}
-
 // criteriaOf is key's criteria as the tracker has them now.
 func (s *Scheduler) criteriaOf(ctx context.Context, key string) string {
 	if g, ok := s.d.Tracker.(ticketGetter); ok {

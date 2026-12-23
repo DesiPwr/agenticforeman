@@ -30,10 +30,16 @@ type actionTracker struct {
 	amu       sync.Mutex
 	created   []tracker.NewTicket
 	failEdits error
+	// failCreate fails every filing while set.
+	failCreate error
 }
 
 func (a *actionTracker) Create(_ context.Context, nt tracker.NewTicket) (tracker.Ticket, error) {
 	a.amu.Lock()
+	if err := a.failCreate; err != nil {
+		a.amu.Unlock()
+		return tracker.Ticket{}, err
+	}
 	a.created = append(a.created, nt)
 	key := fmt.Sprintf("XY-%d", 4540+len(a.created))
 	a.amu.Unlock()
