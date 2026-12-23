@@ -364,6 +364,11 @@ export interface Settings {
   poll: string;
   usage_max: number;
   weekly_cap: number;
+  // cpu_idle_floor is the floor in force, 0 for none;
+  // cpu_idle_floor_default says it is the default.
+  cpu_idle_floor: number;
+  cpu_idle_floor_off: boolean;
+  cpu_idle_floor_default: boolean;
 }
 
 export interface SettingChange {

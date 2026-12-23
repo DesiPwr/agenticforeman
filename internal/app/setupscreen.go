@@ -77,8 +77,9 @@ func (b *backend) Capacity(ctx context.Context) (api.Capacity, error) {
 	out := api.Capacity{Machine: b.machineRoom(ctx), Projects: make([]api.ProjectLimits, 0, len(ps))}
 	for _, p := range ps {
 		o := p.Options
+		floor, byDefault := capacity.IdleFloor(runtime.GOOS, o.CPUIdleFloor, o.CPUIdleFloorOff, o.LoadCap)
 		out.Projects = append(out.Projects, api.ProjectLimits{Name: p.Name, Builders: cmp.Or(o.Builders, 4), QA: cmp.Or(o.QA, 2),
-			Reviewers: cmp.Or(o.Reviewers, 1), MaxAgents: cmp.Or(o.MaxAgents, 6)})
+			Reviewers: cmp.Or(o.Reviewers, 1), MaxAgents: cmp.Or(o.MaxAgents, 6), CPUIdleFloor: floor, CPUIdleFloorDefault: byDefault})
 	}
 	return out, nil
 }
@@ -88,8 +89,11 @@ func (b *backend) Capacity(ctx context.Context) (api.Capacity, error) {
 func (b *backend) machineRoom(ctx context.Context) api.MachineRoom {
 	cpus := runtime.NumCPU()
 	l := capacity.Limits{}.WithDefaults(cpus)
-	out := api.MachineRoom{CPUs: cpus, LoadCap: l.LoadCap, MemoryFloorMB: l.MemoryFloor >> 20}
-	var reader capacity.MachineReader = capacity.System{}
+	var byDefault bool
+	l.CPUIdleFloor, byDefault = capacity.IdleFloor(runtime.GOOS, 0, false, 0)
+	out := api.MachineRoom{CPUs: cpus, LoadCap: l.LoadCap, MemoryFloorMB: l.MemoryFloor >> 20,
+		CPUIdle: capacity.Unknown, CPUIdleFloor: l.CPUIdleFloor, CPUIdleFloorDefault: byDefault}
+	var reader capacity.MachineReader = capacity.System{CPU: &b.cpu}
 	if b.cfg.Machine != nil {
 		reader = b.cfg.Machine
 	}
@@ -98,7 +102,7 @@ func (b *backend) machineRoom(ctx context.Context) api.MachineRoom {
 		out.Why = fmt.Sprintf("afm cannot read this machine: %v", err)
 		return out
 	}
-	out.FreeMemoryMB, out.Load = m.FreeMemory>>20, m.Load
+	out.FreeMemoryMB, out.Load, out.CPUIdle = m.FreeMemory>>20, m.Load, m.CPUIdle
 	v := l.Check(capacity.Reading{FreeMemory: m.FreeMemory, Load: m.Load, CPUIdle: m.CPUIdle, OwnCPU: m.OwnCPU}, 0, 0)
 	out.Room, out.Why = v.OK(), v.Reason
 	return out

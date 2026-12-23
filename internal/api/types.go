@@ -219,9 +219,13 @@ type RunOptions struct {
 	SandboxMemoryMB int     // MiB a new sandbox is expected to take; default 600
 	LoadCap         float64 // the 5-minute load average must be under this; default the number of CPUs
 	// CPUIdleFloor, a percent, holds new tickets while CPU idle is under
-	// it, in place of LoadCap; zero (the default) turns it off.
+	// it, in place of LoadCap. Zero with CPUIdleFloorOff unset and no
+	// LoadCap takes the platform's default: 25 on macOS, none elsewhere.
 	CPUIdleFloor float64
-	WeeklyCap    float64 // weekly plan usage (0 to 1) that stops the run; default 0.95
+	// CPUIdleFloorOff is set when the floor was turned off, which zero
+	// alone does not say.
+	CPUIdleFloorOff bool
+	WeeklyCap       float64 // weekly plan usage (0 to 1) that stops the run; default 0.95
 
 	// A pull request waiting on a person. ReviewWait is how long review
 	// stays required before afm asks reviewers, AskReviewers those it asks

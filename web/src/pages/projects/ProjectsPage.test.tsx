@@ -26,6 +26,9 @@ const settings: Settings = {
   poll: "1m0s",
   usage_max: 0.8,
   weekly_cap: 0,
+  cpu_idle_floor: 25,
+  cpu_idle_floor_off: false,
+  cpu_idle_floor_default: true,
 };
 
 const history: ProjectChange[] = [
@@ -162,6 +165,9 @@ describe("a project's page", () => {
     const form = within(await section("Settings"));
     const cap = await form.findByLabelText("Agent cap");
     expect(cap).toHaveValue(8);
+    const floor = form.getByLabelText("CPU idle floor");
+    expect(floor).toHaveValue(25);
+    expect(floor).toHaveAccessibleDescription(/In force: 25% \(default\)/);
     await user.clear(cap);
     await user.type(cap, "9");
     const poll = form.getByLabelText("Poll interval");

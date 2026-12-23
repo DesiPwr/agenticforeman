@@ -12,6 +12,7 @@ const groups: { title: string; keys: Key[] }[] = [
   { title: "Agents", keys: ["builders", "qa", "reviewers", "max_agents", "max_sandbox"] },
   { title: "Time", keys: ["turn_timeout", "check_timeout", "poll", "review_rounds"] },
   { title: "Usage", keys: ["usage_max", "weekly_cap"] },
+  { title: "Machine", keys: ["cpu_idle_floor"] },
 ];
 
 const durations = new Set<Key>(["turn_timeout", "check_timeout", "poll"]);
@@ -30,6 +31,13 @@ const hints: Partial<Record<Key, string>> = {
   usage_max: "0 to 1: no new agent starts at this share of the plan; 0 for 0.8",
   weekly_cap: "0 to 1: the run stops at this share of the week; 0 for 0.95",
 };
+
+// idleFloorHint says the CPU idle floor in force and whether it is the
+// default.
+function idleFloorHint(s: Settings) {
+  const floor = s.cpu_idle_floor > 0 ? `${s.cpu_idle_floor}%` : "off";
+  return `No new agent starts under this percent of CPU idle; 0 for off. In force: ${floor}${s.cpu_idle_floor_default ? " (default)" : ""}`;
+}
 
 type Values = Record<Key, string>;
 
@@ -64,6 +72,7 @@ export function SettingsForm({ initial, save, onRefused }: Props) {
   const [refusal, setRefusal] = useState<Refusal>();
   const [saved, setSaved] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const hintOf = (k: Key) => (k === "cpu_idle_floor" ? idleFloorHint(initial) : hints[k]);
   const owned = groups.flatMap((g) => g.keys) as string[];
 
   async function onSubmit(e: FormEvent) {
@@ -98,7 +107,7 @@ export function SettingsForm({ initial, save, onRefused }: Props) {
           <legend className="mb-2 text-[13px] font-semibold text-muted uppercase">{g.title}</legend>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {g.keys.map((k) => (
-              <Field key={k} id={`setting-${k}`} label={labelOf(k)} hint={hints[k]} error={refusal?.field === k ? refusal.text : undefined}>
+              <Field key={k} id={`setting-${k}`} label={labelOf(k)} hint={hintOf(k)} error={refusal?.field === k ? refusal.text : undefined}>
                 {(p) => (
                   <input
                     {...p}

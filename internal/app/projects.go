@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/DesiPwr/agenticforeman/internal/api"
+	"github.com/DesiPwr/agenticforeman/internal/capacity"
 	"github.com/DesiPwr/agenticforeman/internal/cli"
 	"github.com/DesiPwr/agenticforeman/internal/pack"
 	"github.com/DesiPwr/agenticforeman/internal/scheduler"
@@ -339,7 +341,8 @@ func projectTuner(ctx context.Context, st *store.Store, started cli.RunOptions, 
 		if err := live.SetUsageLimits(ctx, limit, o.WeeklyCap); err != nil {
 			return scheduler.Tuning{}, err //nolint:wrapcheck // as above
 		}
-		live.SetMachineLimits(o.LoadCap, o.MemoryFloorMB, o.CPUIdleFloor)
+		floor, _ := capacity.IdleFloor(runtime.GOOS, o.CPUIdleFloor, o.CPUIdleFloorOff, o.LoadCap)
+		live.SetMachineLimits(o.LoadCap, o.MemoryFloorMB, floor)
 		if c := capacityOf(o); c != logged {
 			logged = c
 			log.Info("capacity settings changed", "project", started.ProjectName, "builders", c.builders, "max_sandbox", c.maxSandbox,

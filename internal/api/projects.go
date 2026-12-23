@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/DesiPwr/agenticforeman/internal/capacity"
 	"github.com/DesiPwr/agenticforeman/internal/pack"
 )
 
@@ -278,13 +279,26 @@ type Settings struct {
 	// (zero: the number of CPUs); MemoryFloorMB the MiB that must stay
 	// available after a new sandbox (zero: 1024); CPUIdleFloor the percent
 	// of CPU idle under which no new ticket starts, in place of the load
-	// cap (zero: off).
+	// cap (zero: the platform's default, unless CPUIdleFloorOff or LoadCap
+	// is set).
 	LoadCap       float64 `json:"load_cap"`
 	MemoryFloorMB int     `json:"memory_floor_mb"`
 	CPUIdleFloor  float64 `json:"cpu_idle_floor"`
+	// CPUIdleFloorOff is set when the floor was turned off.
+	CPUIdleFloorOff bool `json:"cpu_idle_floor_off"`
+	// CPUIdleFloorDefault is set only in an answer, by InForce: the floor
+	// shown is the platform's default.
+	CPUIdleFloorDefault bool `json:"cpu_idle_floor_default"`
 	// CheckRepeatMax is the most times one run_check may run its test
 	// (zero: afm's default, 20).
 	CheckRepeatMax int `json:"check_repeat_max"`
+}
+
+// InForce is s as a person is shown it on goos: the CPU idle floor its
+// runs hold to, and whether that is the default.
+func (s Settings) InForce(goos string) Settings {
+	s.CPUIdleFloor, s.CPUIdleFloorDefault = capacity.IdleFloor(goos, s.CPUIdleFloor, s.CPUIdleFloorOff, s.LoadCap)
+	return s
 }
 
 // DefaultSettings are afm start's defaults.
@@ -344,7 +358,7 @@ func (o RunOptions) Settings() Settings {
 	return Settings{Builders: o.Builders, QA: o.QA, Reviewers: o.Reviewers, MaxAgents: o.MaxAgents, MaxSandbox: o.MaxSandbox,
 		TurnTimeout: Duration(o.TimeCap), CheckTimeout: Duration(o.CheckTimeout), ReviewRounds: o.ReviewRounds, Poll: Duration(o.Poll),
 		UsageMax: o.UsageMax, WeeklyCap: o.WeeklyCap, LoadCap: o.LoadCap, MemoryFloorMB: o.MemoryFloorMB, CPUIdleFloor: o.CPUIdleFloor,
-		CheckRepeatMax: o.CheckRepeatMax}
+		CPUIdleFloorOff: o.CPUIdleFloorOff, CheckRepeatMax: o.CheckRepeatMax}
 }
 
 // WithSettings returns o with s in place of its settings.
@@ -353,7 +367,7 @@ func (o RunOptions) WithSettings(s Settings) RunOptions {
 	o.TimeCap, o.CheckTimeout, o.ReviewRounds, o.Poll = time.Duration(s.TurnTimeout), time.Duration(s.CheckTimeout), s.ReviewRounds, time.Duration(s.Poll)
 	o.UsageMax, o.WeeklyCap = s.UsageMax, s.WeeklyCap
 	o.LoadCap, o.MemoryFloorMB, o.CPUIdleFloor = s.LoadCap, s.MemoryFloorMB, s.CPUIdleFloor
-	o.CheckRepeatMax = s.CheckRepeatMax
+	o.CPUIdleFloorOff, o.CheckRepeatMax = s.CPUIdleFloorOff, s.CheckRepeatMax
 	return o
 }
 
@@ -418,6 +432,8 @@ func applyUpdate(s Settings, body []byte) (Settings, string, error) {
 		return Settings{}, "", err
 	}
 	targets := s.fields()
+	_, floorNamed := fields["cpu_idle_floor"]
+	_, offNamed := fields["cpu_idle_floor_off"]
 	// Sorted, so the first refusal is the same on every call.
 	for _, name := range slices.Sorted(maps.Keys(fields)) {
 		t, ok := targets[name]
@@ -431,6 +447,11 @@ func applyUpdate(s Settings, body []byte) (Settings, string, error) {
 			return Settings{}, "", fieldErr(name, valueReason(t, err))
 		}
 	}
+	// Naming a floor of zero turns it off, unless the same change says
+	// whether it is off.
+	if floorNamed && !offNamed {
+		s.CPUIdleFloorOff = s.CPUIdleFloor == 0
+	}
 	return s, by, s.Validate()
 }
 
@@ -441,7 +462,7 @@ func (s *Settings) fields() map[string]any {
 		"max_sandbox": &s.MaxSandbox, "turn_timeout": &s.TurnTimeout, "check_timeout": &s.CheckTimeout,
 		"review_rounds": &s.ReviewRounds, "poll": &s.Poll, "usage_max": &s.UsageMax, "weekly_cap": &s.WeeklyCap,
 		"load_cap": &s.LoadCap, "memory_floor_mb": &s.MemoryFloorMB, "cpu_idle_floor": &s.CPUIdleFloor,
-		"check_repeat_max": &s.CheckRepeatMax,
+		"check_repeat_max": &s.CheckRepeatMax, "cpu_idle_floor_off": &s.CPUIdleFloorOff,
 	}
 }
 
@@ -451,6 +472,8 @@ func valueReason(target any, err error) string {
 		return err.Error()
 	case *float64:
 		return "must be a number"
+	case *bool:
+		return "must be true or false"
 	}
 	return "must be a whole number"
 }
