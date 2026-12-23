@@ -31,6 +31,10 @@ var (
 	// endBold and endCode are a span that ends the text.
 	endBold = regexp.MustCompile(`\*\*([^*\n]+)\*\*$`)
 	endCode = regexp.MustCompile("`([^`\n]*)`$")
+	// endUnder is underscore emphasis that ends the text, and looseUnder
+	// underscores left on a last word that has no others, so not a name.
+	endUnder   = regexp.MustCompile(`(^|\s)(?:__([^_\s](?:[^\n]*?[^_\s])?)__|_([^_\s](?:[^_\n]*[^_\s])?)_)$`)
+	looseUnder = regexp.MustCompile(`(^|\s)([^\s_]+)_+$`)
 )
 
 // sentenceEnd ends a sentence; the dot in a file name or path does not.
@@ -96,6 +100,13 @@ func namesNothing(m string) bool {
 // plain is s without markdown at its end, as the operator reads it and a
 // gate_may_skip entry is made from it. Marks inside it are kept.
 func plain(s string) string {
-	s = endCode.ReplaceAllString(endBold.ReplaceAllString(strings.TrimSpace(s), "$1"), "$1")
+	s = endBold.ReplaceAllString(strings.TrimSpace(s), "$1")
+	s = endUnder.ReplaceAllString(s, "$1$2$3")
+	// What a code span holds is a name, so its underscores are kept.
+	if endCode.MatchString(s) {
+		s = endCode.ReplaceAllString(s, "$1")
+	} else {
+		s = looseUnder.ReplaceAllString(strings.TrimRight(s, " *`~|:"), "$1$2")
+	}
 	return strings.TrimSpace(strings.TrimRight(s, " *`~|:"))
 }

@@ -129,6 +129,42 @@ func TestGateReportGeneralChecksNotAnsweredByAPass(t *testing.T) {
 	}
 }
 
+// Underscore emphasis at an item's end goes as other markdown does; a name
+// written with underscores keeps them.
+func TestPlainStripsClosingUnderscores(t *testing.T) {
+	tests := []struct{ name, in, want string }{
+		{"strong", "could not run the __database migration__", "could not run the database migration"},
+		{"emphasis", "could not run the _database migration_", "could not run the database migration"},
+		{"opened before the item", "could not run the database migration__", "could not run the database migration"},
+		{"emphasised code", "could not run _`make e2e`_", "could not run make e2e"},
+		{"name in code", "could not run `__init__`", "could not run __init__"},
+		{"name in bold code", "could not run **`__init__`**", "could not run __init__"},
+		{"dotted name", "could not run pkg.__init__", "could not run pkg.__init__"},
+		{"name inside", "could not run test_db", "could not run test_db"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := plain(tt.in); got != tt.want {
+				t.Errorf("plain(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+}
+
+// Both a report's item and the block's not_run lose underscore emphasis.
+func TestGateItemsDoNotEndInUnderscores(t *testing.T) {
+	block := reviewBlock(`{"marker": "BRANCH-REVIEW: OK", "not_run": "the _database migration_", "findings": []}`)
+	for reply, want := range map[string]string{
+		gateOK("I could not run the __database migration__"): "could not run the database migration",
+		gateOK("I could not run the _database migration_."):  "could not run the database migration",
+		block: "the database migration",
+	} {
+		if v := held(t, reply); v.incomplete != want {
+			t.Errorf("incomplete = %q, want %q", v.incomplete, want)
+		}
+	}
+}
+
 // What the block's not_run or the marker says is never dropped as report
 // words are.
 func TestGateBlockNotRunStillHolds(t *testing.T) {
