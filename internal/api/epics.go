@@ -237,8 +237,8 @@ type EpicDraft struct {
 
 // What approving a change does to its ticket.
 const (
-	ChangeEdit      = "edit"       // rewrites a ticket not finished
-	ChangeNewTicket = "new ticket" // drafts a ticket in the epic: its ticket is finished, or it carries a new clause
+	ChangeEdit      = "edit"       // rewrites an open ticket
+	ChangeNewTicket = "new ticket" // drafts a ticket in the epic: its ticket is finished or under way out of a builder's reach, or it carries a new clause
 	ChangeRemove    = "remove"     // comments a removed clause on its ticket
 )
 

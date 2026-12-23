@@ -30,8 +30,15 @@ type stage int
 const (
 	notStarted stage = iota
 	inProgress
+	// outOfReach is work under way that no builder can be told of.
+	outOfReach
 	finished
 )
+
+// closedToEdits says whether a change gets a follow-up ticket rather than
+// being written into its own: written there, work at this stage would miss
+// it.
+func (s stage) closedToEdits() bool { return s == outOfReach || s == finished }
 
 // qaStatus is a tracker status a tester works in, such as "In QA".
 var qaStatus = regexp.MustCompile(`(?i)\bqa\b`)
@@ -121,8 +128,9 @@ type approval struct {
 
 // toTracker writes an approved edit or removal to its ticket as far as its
 // work allows: an open ticket is rewritten (an edit) or commented (a
-// removal), and its builder told when it is under way; a finished one is not
-// touched at all and gets a follow-up ticket instead.
+// removal), and its builder told when it is under way. A finished one is not
+// touched at all and gets a follow-up ticket instead, as does work under way
+// that no builder can be told of.
 func (b *backend) toTracker(ctx context.Context, p store.IntakeProposal, by string) api.ProposalTracker {
 	if p.Kind != intake.ProposeEdit && p.Kind != intake.ProposeRemove {
 		return api.ProposalTracker{Action: api.TrackerNone}
@@ -158,8 +166,8 @@ func (b *backend) toTracker(ctx context.Context, p store.IntakeProposal, by stri
 	a := approval{b: b, ed: ed, d: d, p: p, tk: tk, by: by}
 	var out api.ProposalTracker
 	switch {
-	case st == finished:
-		out = a.followUp(ctx)
+	case st.closedToEdits():
+		out = a.followUp(ctx, st)
 	case p.Kind == intake.ProposeEdit:
 		out = a.rewrite(ctx)
 	default:
@@ -175,8 +183,8 @@ func (b *backend) toTracker(ctx context.Context, p store.IntakeProposal, by stri
 // stageOf is how far tk's work is. It is finished when its status is Ready
 // for QA or later (see pastQA), or when afm merged it and the status does
 // not reopen the work: a team may move a shipped ticket on to statuses afm
-// does not know, such as Deployed. Building or in review is in progress. It
-// returns afm's record, if any.
+// does not know, such as Deployed. Building or in review is in progress, or
+// out of reach (see unreachable). It returns afm's record, if any.
 func (b *backend) stageOf(ctx context.Context, tk tracker.Ticket) (stage, *done, error) {
 	newest, err := b.newestTickets(ctx)
 	if err != nil {
@@ -194,6 +202,9 @@ func (b *backend) stageOf(ctx context.Context, tk tracker.Ticket) (stage, *done,
 		return finished, nt, nil
 	case nt != nil && runLive(nt.run) && slices.Contains([]string{scheduler.StateQueued, scheduler.StateBuilding, scheduler.StateReview}, nt.ticket.State),
 		is(s.Building), is(s.Review):
+		if unreachable(tk.Status, s.Review, nt) {
+			return outOfReach, nt, nil
+		}
 		return inProgress, nt, nil
 	}
 	return notStarted, nt, nil
@@ -204,6 +215,23 @@ func (b *backend) stageOf(ctx context.Context, tk tracker.Ticket) (stage, *done,
 func reopens(status string, s pack.Statuses) bool {
 	return status != "" && slices.ContainsFunc([]string{s.Ready, s.Building, s.Review, s.QAFailed},
 		func(name string) bool { return strings.EqualFold(name, status) })
+}
+
+// unreachable says whether the work under way on a ticket has nobody to tell
+// of a change: afm's builder has no turn running or to come while its work is
+// neither merged nor closed, or the ticket is in review, built by anyone. A
+// ticket a person has in progress, and one reopened after a merge, have no
+// work waiting to ship, so they can be edited.
+func unreachable(status, review string, nt *done) bool {
+	if nt != nil {
+		if _, pending := builderReach(nt.run, nt.ticket); pending {
+			return false
+		}
+		if s := nt.ticket.State; s != scheduler.StateDone && s != scheduler.StateClosed {
+			return true
+		}
+	}
+	return review != "" && strings.EqualFold(status, review)
 }
 
 // comment is what the ticket is told about the change.
@@ -270,15 +298,16 @@ func (a approval) write(ctx context.Context, w tracker.DescriptionWriter, desc s
 	return ""
 }
 
-// followUp creates a ticket for the change to finished work, unless an open
-// ticket carries the clause and takes it, or one was made already. The
+// followUp creates a ticket for the change to work closed to edits, unless
+// an open ticket carries the clause and takes it, or one was made already.
+// Work out of reach is told on its ticket and the follow-up waits for it; a
 // finished ticket is left exactly as it is.
-func (a approval) followUp(ctx context.Context) api.ProposalTracker {
+func (a approval) followUp(ctx context.Context, st stage) api.ProposalTracker {
 	none := api.ProposalTracker{Action: api.TrackerNone}
 	if a.p.Kind == intake.ProposeEdit && a.takenByAnother(ctx) {
 		return none
 	}
-	made, err := a.b.raise(ctx, a.d.ID, a.followUpDraft())
+	made, err := a.b.raise(ctx, a.d.ID, a.followUpDraft(st))
 	out := api.ProposalTracker{Action: api.TrackerFollowUp, FollowUp: fmt.Sprintf("F%d", a.p.ID),
 		Created: made.key, Unassigned: made.unassigned, Problem: made.problem}
 	switch {
@@ -295,7 +324,10 @@ func (a approval) followUp(ctx context.Context) api.ProposalTracker {
 		_, problem := a.b.bringUp(ctx, made.key, a.p.NewClause)
 		out.Problem = joinProblems(out.Problem, problem)
 	}
-	return out
+	if st != outOfReach {
+		return out
+	}
+	return a.post(ctx, a.comment()+fmt.Sprintf(" Its work is under way, so afm did not edit it: %s carries the change.", made.key), out)
 }
 
 // takenByAnother says whether an open ticket carries the changed clause
@@ -307,7 +339,7 @@ func (a approval) takenByAnother(ctx context.Context) bool {
 			a.b.cfg.Log.Warn("find the tickets carrying a changed clause", "clause", clause, "err", err)
 			continue
 		}
-		if slices.ContainsFunc(keys, func(k string) bool { return k != a.p.Ticket && !a.b.finished(ctx, k) }) {
+		if slices.ContainsFunc(keys, func(k string) bool { return k != a.p.Ticket && !a.b.followsUp(ctx, k) }) {
 			return true
 		}
 	}
@@ -315,7 +347,7 @@ func (a approval) takenByAnother(ctx context.Context) bool {
 }
 
 // followUpDraft is the ticket carrying only this change.
-func (a approval) followUpDraft() store.IntakeDraft {
+func (a approval) followUpDraft(st stage) store.IntakeDraft {
 	key := a.tk.Key
 	d := store.IntakeDraft{ID: fmt.Sprintf("F%d", a.p.ID),
 		Summary:     fmt.Sprintf("Follow-up to %s: %s changed in %s v%s", key, a.p.NewClause, a.d.Name, a.d.Version),
@@ -324,6 +356,9 @@ func (a approval) followUpDraft() store.IntakeDraft {
 	if a.p.Kind == intake.ProposeRemove {
 		d.Summary = fmt.Sprintf("Follow-up to %s: %s was removed in %s v%s", key, a.p.OldClause, a.d.Name, a.d.Version)
 		d.Criteria, d.Clauses = []string{"No longer required, so remove it: " + oneLine(a.p.OldText)}, nil
+	}
+	if st == outOfReach {
+		d.DependsOn = []string{key}
 	}
 	return d
 }

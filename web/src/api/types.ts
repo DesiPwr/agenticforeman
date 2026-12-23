@@ -1377,7 +1377,7 @@ export interface Proposal {
 }
 
 // ProposalTracker is what an approval did to its ticket: rewrote its
-// criteria, created a follow-up because its work is finished,
+// criteria, created a follow-up because its work is started or finished,
 // created a ticket for a new clause, only commented, or nothing. problem is a
 // failed write or read-back, left for a person.
 export interface ProposalTracker {
@@ -1465,7 +1465,8 @@ export interface EpicDraft extends Draft {
 }
 
 // EpicChange is a change a new version proposes, with what approving it
-// does: edit an open ticket, or a new ticket for a finished one.
+// does: edit an open ticket, or a new ticket for one finished or under way
+// out of a builder's reach.
 export interface EpicChange extends Proposal {
   version: string;
   action: "edit" | "new ticket" | "remove" | (string & {});

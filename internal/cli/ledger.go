@@ -191,7 +191,7 @@ func trackerLines(p api.Proposal) string {
 			lines = append(lines, fmt.Sprintf("Tried to rewrite %s's criteria in the tracker (%s).", p.Ticket, t.Status))
 		}
 	case api.TrackerFollowUp:
-		lines = append(lines, fmt.Sprintf("%s is finished (%s), so it was not edited.", p.Ticket, t.Status))
+		lines = append(lines, fmt.Sprintf("%s is started or finished (%s), so it was not edited.", p.Ticket, t.Status))
 	case api.TrackerCommented:
 		lines = append(lines, fmt.Sprintf("Commented the change on %s.", p.Ticket))
 	}

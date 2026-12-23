@@ -76,8 +76,8 @@ func (b *backend) clauseReport(ctx context.Context, old, upd *api.Clause, s inta
 }
 
 // recommend is what a clause nothing has settled needs, given the tickets
-// carrying it: an open ticket is edited where it is, and only finished work
-// needs a new one.
+// carrying it: an open ticket is edited where it is, and only one closed to
+// edits needs a new one.
 func (b *backend) recommend(ctx context.Context, tickets []string, removed bool) (string, string) {
 	if len(tickets) == 0 {
 		if removed {
@@ -85,28 +85,28 @@ func (b *backend) recommend(ctx context.Context, tickets []string, removed bool)
 		}
 		return api.RecommendNewTicket, "no ticket carries it"
 	}
-	var open, done []string
+	var open, closed []string
 	for _, key := range tickets {
-		if b.finished(ctx, key) {
-			done = append(done, key)
+		if b.followsUp(ctx, key) {
+			closed = append(closed, key)
 		} else {
 			open = append(open, key)
 		}
 	}
 	switch {
-	case removed && len(done) > 0:
-		return api.RecommendNewTicket, "work on " + strings.Join(done, ", ") + " was finished on what was removed"
+	case removed && len(closed) > 0:
+		return api.RecommendNewTicket, "work on " + strings.Join(closed, ", ") + " was started or finished on what was removed"
 	case removed:
-		return api.RecommendNoWork, strings.Join(open, ", ") + " is not finished; approving proposes dropping its criterion"
+		return api.RecommendNoWork, strings.Join(open, ", ") + " is open; approving proposes dropping its criterion"
 	case len(open) > 0:
-		return api.RecommendNoWork, strings.Join(open, ", ") + " carries it and is not finished; approving rewrites its criteria"
+		return api.RecommendNoWork, strings.Join(open, ", ") + " carries it and is open; approving rewrites its criteria"
 	}
-	return api.RecommendNewTicket, "work on " + strings.Join(done, ", ") + " was finished on the old wording"
+	return api.RecommendNewTicket, "work on " + strings.Join(closed, ", ") + " was started or finished on the old wording"
 }
 
-// finished says whether work on key is done, as stageOf judges it. A tracker
-// that cannot be read leaves afm's record alone to say.
-func (b *backend) finished(ctx context.Context, key string) bool {
+// followsUp says whether a change to key gets a follow-up ticket, as stageOf
+// judges it. A tracker that cannot be read leaves afm's record alone to say.
+func (b *backend) followsUp(ctx context.Context, key string) bool {
 	tk := tracker.Ticket{Key: key}
 	if ed, err := b.cfg.Editor(); err == nil {
 		if got, err := ed.Get(ctx, key); err == nil {
@@ -118,7 +118,7 @@ func (b *backend) finished(ctx context.Context, key string) bool {
 		b.cfg.Log.Warn("find how far a ticket is", "ticket", key, "err", err)
 		return true
 	}
-	return st == finished
+	return st.closedToEdits()
 }
 
 func (b *backend) saveReport(ctx context.Context, id int64, report []api.ClauseReport) error {

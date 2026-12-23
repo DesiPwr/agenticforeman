@@ -291,11 +291,13 @@ that fails.
 
 The answer's `tracker` says what reached the tracker: `action` (`updated`, `follow_up`, `created`,
 `commented` or `none`), the key `created`, and `unassigned`, why a created ticket has no assignee.
-An open ticket is edited or, for a removal, commented, and its builder is told when it is under way,
-even if an earlier pull request for it merged. A finished one (done, in a QA status other than a
-failed one, or merged by afm and not since moved back to the pack's ready, building, review or QA
-failed status) is not written to at all and gets a follow-up ticket. A created ticket goes under the
-epic and to the epic's assignee. `POST /intake/{id}/approve` on a delta does the same for its drafts and lists
+An open ticket is edited or, for a removal, commented, even if an earlier pull request for it merged,
+and a builder at work on it or queued to be is told. Work under way that no builder can be told of (in
+review, or in an ended or holding run and unmerged) is not edited: it gets a follow-up ticket that
+waits for it, and a comment naming that. A finished one (done, in a QA status other than a failed
+one, or merged by afm and not since moved back to the pack's ready, building, review or QA failed
+status) is not written to at all and gets a follow-up ticket. A created ticket goes under the epic and
+to the epic's assignee. `POST /intake/{id}/approve` on a delta does the same for its drafts and lists
 those left unassigned in `unassigned`.
 
 The inbox item of a followed document's new version takes the options `approve` (every open

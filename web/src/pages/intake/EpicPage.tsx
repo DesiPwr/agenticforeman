@@ -657,8 +657,8 @@ function ConfirmApproveAll({ count, epic, onConfirm, onCancel }: { count: number
         Approve {pluralOf(count, "draft or change", "drafts and changes")} in {epic}?
       </h3>
       <p className="m-0 text-ink">
-        Each waiting draft is approved, every approved draft is created in the tracker, and each change is applied: an edit to an open ticket, or a new ticket for a finished
-        one. Dropped drafts are left as they are.
+        Each waiting draft is approved, every approved draft is created in the tracker, and each change is applied: an edit to an open ticket, or a new ticket for one
+        finished, in review, or with work no builder can be told of. Dropped drafts are left as they are.
       </p>
       <div className="flex flex-wrap gap-2">
         <Button ref={confirm} onClick={onConfirm}>

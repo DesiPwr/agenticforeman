@@ -605,16 +605,17 @@ func statusKeys(created []string, changes []api.EpicChange) []string {
 	return keys
 }
 
-// changeAction is what approving p would do: a change to a finished ticket
-// becomes a new ticket, as does a new clause; an open one is edited. A
-// ticket whose status is not known is judged by afm's own records alone.
+// changeAction is what approving p would do: a change to a ticket closed to
+// edits (see closedToEdits) becomes a new ticket, as does a new clause; any
+// other is edited. A ticket whose status is not known is judged by afm's own
+// records alone.
 func (b *backend) changeAction(ctx context.Context, p api.Proposal, statuses map[string]string) string {
 	switch p.Kind {
 	case intake.ProposeTicket:
 		return api.ChangeNewTicket
 	}
 	tk := tracker.Ticket{Key: p.Ticket, Status: statuses[p.Ticket]}
-	if st, _, err := b.stageOf(ctx, tk); err == nil && st == finished {
+	if st, _, err := b.stageOf(ctx, tk); err == nil && st.closedToEdits() {
 		return api.ChangeNewTicket
 	}
 	if p.Kind == intake.ProposeRemove {

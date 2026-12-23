@@ -533,7 +533,7 @@ words, the tickets carrying it and a recommendation: **no work**, or a **new tic
 only the wording changed (case, spacing or punctuation; a comparison or maths sign, a minus, a
 percent or currency symbol, or a decimal point is part of the meaning), another ticket already carries the same
 statement, the new version still makes a removed statement, the ledger marks it as nothing to build,
-or the tickets carrying it are not finished, so approving edits them where they are. afm compares
+or the tickets carrying it are open, so approving edits them where they are. afm compares
 words and the ledger here; it does not read the code to decide that something is already built. The
 inbox has one item for the version: approving it approves every proposal, dismissing it (with a
 reason) dismisses them all. Each proposal can also be decided on its own, which moves the ledger to
@@ -571,10 +571,13 @@ for an edit its acceptance criteria and clause id are rewritten and read back as
 (a failed read-back is reported and left for a person). For a removal the comment proposes dropping
 the criterion that carried the clause; nothing is deleted.
 
-The builder of a ticket in progress or in review is also told what changed. A finished ticket (done,
-in a QA status other than a failed one, or merged by afm and not since moved back to the pack's
-ready, building, review or QA failed status) is not moved, edited, commented on or resumed:
-approving creates a follow-up ticket carrying only the change.
+A builder at work on the ticket, or queued to be, is also told what changed. Where work is under way
+and no builder can be told (its pull request is in review, or afm's run ended or holds it with the
+work unmerged), the ticket is not edited: approving creates a follow-up ticket carrying only the
+change, which waits for it, and a comment on the ticket names it. A finished ticket (done, in a QA
+status other than a failed one, or merged by afm and not since moved back to the pack's ready,
+building, review or QA failed status) is not moved, edited, commented on or resumed: approving
+creates the follow-up alone.
 
 When the pack files review questions as tracker tickets, a new version's questions stay in afm's
 inbox until the version is decided, and are filed after that.
@@ -627,7 +630,8 @@ to apply changes without asking decides for itself.
 The UI's Intake page starts an epic from two inputs, the epic key and the PRD's path, and does the
 rest: it follows the PRD, reviews and drafts it, waits on review's questions (answering the last one
 resumes drafting), and shows every draft and change across versions in one list with "Approve all".
-Each new version proposes an edit for an open ticket and a new ticket for a finished one. An epic set to "Apply PRD changes without asking" (off unless a person turns it on) applies
+Each new version proposes an edit for an open ticket and a new ticket for one finished, or under way
+where no builder can be told. An epic set to "Apply PRD changes without asking" (off unless a person turns it on) applies
 those at once and lists what it did.
 Once every draft is created, "Start building" plans the epic's tickets as one run across their repos
 and opens the plan for approval; nothing builds until a person approves it, and approving it starts the
