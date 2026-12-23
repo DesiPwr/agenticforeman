@@ -38,7 +38,7 @@ const (
 	EventCIFixRound = "ci_fix_round" // the builder is fixing the failure
 	EventCIStalled  = "ci_stalled"   // still red after the fix rounds
 	EventCIRetitle  = "ci_retitle"   // a check refused the title; afm corrected it and ran the check again
-	EventCIHeld     = "ci_held"      // still failing for infrastructure reasons after its reruns; held for the operator
+	EventCIHeld     = "ci_held"      // held for the operator: infrastructure failures outlasting its reruns, or its Reason
 )
 
 // CIEventKinds are every CI event kind, for reading a ticket's CI history.

@@ -183,11 +183,15 @@ func (s *Scheduler) runnableChecks(key string) []string {
 
 // holdUnrunnable holds a ticket whose criterion names a local-only check no
 // builder can run, for a person; its pull request is no longer waited on.
+// The inbox and the timeline name the check and the criterion, so the person
+// knows which command to name.
 func (s *Scheduler) holdUnrunnable(ctx context.Context, l *loop, key string, step review.CIStep) {
 	ctx = context.WithoutCancel(ctx)
 	w := l.waiting[key]
 	delete(l.waiting, key)
-	s.save(ctx, store.Ticket{Key: key, State: StateHeld, Waits: CILocalUnrunnableHold, Branch: w.sb.Branch, PR: w.pr, Attempts: max(w.attempt, 1)})
+	why := fmt.Sprintf("%s (check %q, criterion %q)", CILocalUnrunnableHold, step.Check, step.Criterion)
+	s.ciEvent(ctx, key, EventCIHeld, ciBody{PR: w.pr, Head: w.ci.head, Checks: []string{step.Check}, Rules: w.ci.rules, Reason: why})
+	s.save(ctx, store.Ticket{Key: key, State: StateHeld, Waits: why, Branch: w.sb.Branch, PR: w.pr, Attempts: max(w.attempt, 1)})
 	s.log.Warn("a local-only check no builder can run; held", "ticket", key, "pr", w.pr, "check", step.Check, "criterion", step.Criterion)
 }
 

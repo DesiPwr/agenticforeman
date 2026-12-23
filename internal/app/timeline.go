@@ -373,6 +373,9 @@ func holdStep(e store.Event, b eventBody) (api.TimelineStep, bool) {
 	case scheduler.EventCIStalled:
 		return step("stalled", "CI stalled", checksOf(b)+" still failed after the fix rounds."), true
 	case scheduler.EventCIHeld:
+		if b.Reason != "" {
+			return step("held", "CI held", b.Reason), true
+		}
 		return step("held", "CI held", checksOf(b)+" kept failing for infrastructure reasons after afm's reruns: "+whyOf(b)+"."), true
 	case scheduler.EventCINone:
 		if b.Allowed {
