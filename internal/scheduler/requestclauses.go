@@ -90,6 +90,11 @@ func (s *Scheduler) moveEdits(ctx context.Context, d store.PersonDecision, r dec
 	if err := plan.CheckRequestEdits(got, n); err != nil {
 		return nil, fmt.Errorf("the note's edits cannot be made: %w", err)
 	}
+	return noteEdits(got, r), nil
+}
+
+// noteEdits are the edits a note was read into, the source's last.
+func noteEdits(got plan.RequestEdits, r decision.Request) []ticketEdit {
 	var out []ticketEdit
 	var source *ticketEdit
 	for _, e := range got.Edits {
@@ -110,7 +115,7 @@ func (s *Scheduler) moveEdits(ctx context.Context, d store.PersonDecision, r dec
 	if source != nil {
 		out = append(out, *source)
 	}
-	return out, nil
+	return out
 }
 
 // asAsked are the edits of r as its builder asked: filed, for a split, is
