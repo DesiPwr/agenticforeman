@@ -138,7 +138,7 @@ func (s *Scheduler) applyAnswered(ctx context.Context, l *loop, d store.PersonDe
 	if r.Criterion != "" && l.inflight[r.Ticket] {
 		return
 	}
-	filed, ok := s.changeTracker(ctx, d, r)
+	filed, ok := s.changeTracker(ctx, l, d, r)
 	if !ok {
 		return
 	}
@@ -150,17 +150,20 @@ func (s *Scheduler) applyAnswered(ctx context.Context, l *loop, d store.PersonDe
 }
 
 // changeTracker makes an applied request's tracker changes: the ticket it
-// files and the criterion it moves. A criterion to move is checked before
-// anything is filed or edited, unless an earlier try already moved it. It
-// reports false when the request is not applied yet: its filing waits for
-// the next poll, or a failure reopened it.
-func (s *Scheduler) changeTracker(ctx context.Context, d store.PersonDecision, r decision.Request) (string, bool) {
+// files and the criterion it moves, quoted as the ticket has it. A
+// criterion to move is checked before anything is filed or edited, unless
+// an earlier try already moved it. It reports false when the request is not
+// applied yet: its filing waits for the next poll, or a failure reopened
+// it.
+func (s *Scheduler) changeTracker(ctx context.Context, l *loop, d store.PersonDecision, r decision.Request) (string, bool) {
 	if d.Answer != decision.RequestApply {
 		return "", true
 	}
 	moves := r.Criterion != "" && !s.requestMoved(ctx, d.ID)
+	byHand := false
 	if moves {
-		if err := s.checkMovable(ctx, d, r); err != nil {
+		var err error
+		if r, byHand, err = s.checkMovable(ctx, d, r); err != nil {
 			s.failRequest(ctx, d, r, err)
 			return "", false
 		}
@@ -169,24 +172,42 @@ func (s *Scheduler) changeTracker(ctx context.Context, d store.PersonDecision, r
 	if filesTicket(r) {
 		var err error
 		if filed, err = s.fileRequested(ctx, d, r); err != nil {
-			// Stopped at the cap, which said so once: it waits quietly.
-			if !errors.Is(err, errFilingStopped) {
-				s.log.Warn("file a requested ticket; the next poll tries again", "decision", d.ID, "ticket", r.Ticket, "err", err)
-			}
+			s.filingFailed(ctx, l, d, r, err)
 			return "", false
 		}
+		delete(l.filingFails, d.ID)
 	}
-	if moves && !s.moved(ctx, d, r, filed) {
+	if moves && !s.moved(ctx, d, r, filed, byHand) {
 		return "", false
 	}
 	return filed, true
 }
 
+// maxFilingTries is how many polls in a row a requested ticket's filing is
+// tried before the request goes back to its person.
+const maxFilingTries = 5
+
+// filingFailed leaves a failed filing for the next poll, until it has
+// failed maxFilingTries times: then the request is reported and open again.
+func (s *Scheduler) filingFailed(ctx context.Context, l *loop, d store.PersonDecision, r decision.Request, err error) {
+	// Stopped at the cap, which said so once: it waits quietly.
+	if errors.Is(err, errFilingStopped) || ctx.Err() != nil {
+		return
+	}
+	l.filingFails[d.ID]++
+	if l.filingFails[d.ID] < maxFilingTries {
+		s.log.Warn("file a requested ticket; the next poll tries again", "decision", d.ID, "ticket", r.Ticket, "err", err)
+		return
+	}
+	delete(l.filingFails, d.ID)
+	s.failRequest(ctx, d, r, err)
+}
+
 // moved moves the request's criterion, reporting false when it is not
 // applied yet. An agent reading a note that could not run leaves the
 // person's answer standing for the next poll; any other failure reopens it.
-func (s *Scheduler) moved(ctx context.Context, d store.PersonDecision, r decision.Request, filed string) bool {
-	err := s.moveCriterion(ctx, d, r, filed)
+func (s *Scheduler) moved(ctx context.Context, d store.PersonDecision, r decision.Request, filed string, byHand bool) bool {
+	err := s.moveCriterion(ctx, d, r, filed, byHand)
 	if errors.Is(err, runtime.ErrAuth) || errors.Is(err, runtime.ErrUsageCap) {
 		s.log.Warn("read a ticket request's note; the next poll tries again", "decision", d.ID, "err", err)
 		return false

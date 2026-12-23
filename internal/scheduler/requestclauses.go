@@ -93,6 +93,12 @@ func (s *Scheduler) moveEdits(ctx context.Context, d store.PersonDecision, r dec
 	var out []ticketEdit
 	var source *ticketEdit
 	for _, e := range got.Edits {
+		for i, a := range e.Add {
+			// The moved criterion, retyped, keeps the ticket's own text.
+			if tracker.SameCriterion(a, r.Criterion) {
+				e.Add[i] = r.Criterion
+			}
+		}
 		te := ticketEdit{key: e.Ticket, criteria: tracker.CriteriaEdit{Add: e.Add, Remove: e.Remove},
 			clauses: tracker.RequirementsEdit{Add: e.AddClauses, Remove: e.RemoveClauses}}
 		if e.Ticket == r.Ticket {
@@ -153,6 +159,8 @@ type move struct {
 	named string
 	to    string
 	done  []string
+	// byHand says a person already took the criterion off the source.
+	byHand bool
 }
 
 // apply makes one ticket's edit, each part recorded as a step of the
@@ -164,6 +172,9 @@ type move struct {
 // twice: adding what is there and removing what is gone change nothing.
 func (m *move) apply(ctx context.Context, e ticketEdit) error {
 	source := e.key == m.r.Ticket
+	if source && m.byHand {
+		e.criteria.Remove = nil
+	}
 	criteria := len(e.criteria.Add)+len(e.criteria.Remove) > 0
 	if !criteria && e.clauses.Empty() {
 		return nil

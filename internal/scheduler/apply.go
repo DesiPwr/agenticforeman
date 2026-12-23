@@ -98,6 +98,7 @@ func (s *Scheduler) nextApply(ctx context.Context, l *loop) (request, bool, erro
 		// reopens the decision, and its tickets stay held.
 		a := &applying{d: d, tell: map[string][]string{}, changed: map[string][]string{}}
 		if err := s.applyActions(ctx, l, a); err != nil {
+			s.reportFailedActions(ctx, d, err)
 			s.reopenUnapplied(ctx, d, err)
 			continue
 		}

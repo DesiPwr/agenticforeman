@@ -28,35 +28,20 @@ type CriteriaWriter interface {
 	EditCriteria(ctx context.Context, key string, e CriteriaEdit) error
 }
 
-// quoteForms maps each curly, prime or back quote to its straight form,
-// since editors and trackers swap one for the other.
-var quoteForms = strings.NewReplacer(
-	"‘", "'", "’", "'", "‚", "'", "‛", "'", "′", "'", "`", "'",
-	"“", `"`, "”", `"`, "„", `"`, "‟", `"`, "″", `"`,
-)
-
-// SameCriterion reports whether two criteria are the same text once
-// whitespace is collapsed and quotes are made straight.
-func SameCriterion(a, b string) bool { return normCriterion(a) == normCriterion(b) }
-
-func normCriterion(s string) string {
-	return strings.Join(strings.Fields(quoteForms.Replace(s)), " ")
-}
-
 // EditItems applies e to items and returns the new list. A Remove matching
 // no item wraps ErrNoCriterion, naming it; so does an edit that would leave
 // no criteria, since a ticket without them is held.
 func EditItems(items []string, e CriteriaEdit) ([]string, error) {
 	out := slices.Clone(items)
 	for _, r := range e.Remove {
-		match := func(i string) bool { return SameCriterion(i, r) }
-		if !slices.ContainsFunc(out, match) {
-			return nil, fmt.Errorf("%q is not one of the ticket's criteria: %w", r, ErrNoCriterion)
+		found, err := FindCriterion(out, r)
+		if err != nil {
+			return nil, err
 		}
-		out = slices.DeleteFunc(out, match)
+		out = slices.DeleteFunc(out, func(i string) bool { return sameItem(i, found) })
 	}
 	for _, a := range e.Add {
-		if a = normCriterion(a); a != "" && !slices.ContainsFunc(out, func(i string) bool { return SameCriterion(i, a) }) {
+		if a = collapse(a); a != "" && !slices.ContainsFunc(out, func(i string) bool { return SameCriterion(i, a) }) {
 			out = append(out, a)
 		}
 	}

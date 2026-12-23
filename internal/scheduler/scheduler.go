@@ -618,6 +618,9 @@ type loop struct {
 	brokering bool            // an architect turn is deciding a request
 	tried     map[string]bool // requests put to the architect, by request key
 	rulings   chan ruled
+	// filingFails counts, by decision, the polls in a row a ticket request's
+	// filing has failed.
+	filingFails map[int64]int
 
 	baseDue  bool   // a poll came since the base was last fetched
 	baseHead string // the base commit last fetched
@@ -802,7 +805,7 @@ func newLoop() *loop {
 		builderWaits: map[string]string{},
 		merged:       map[string]bool{}, closed: map[string]bool{}, dropped: map[string]bool{}, mergeWait: map[string]string{}, depWaits: map[string]bool{}, needs: map[string][]string{},
 		known: map[string]tracker.Ticket{}, waiting: map[string]waitingPR{}, unmoved: map[string]*unmovedMerge{}, results: make(chan result),
-		tried: map[string]bool{}, rulings: make(chan ruled), baseDue: true, ciDue: true, pauseDue: true,
+		filingFails: map[int64]int{}, tried: map[string]bool{}, rulings: make(chan ruled), baseDue: true, ciDue: true, pauseDue: true,
 		stalls: map[string]*stalled{}, retries: map[string]*stalled{}, retried: map[string]bool{}, probedAt: map[string]time.Time{}, probeRetries: map[string]int{},
 		queued: map[string]bool{}, updateQueued: map[string]bool{}, fixQueued: map[string]map[string]bool{}, roomWait: map[string]bool{},
 		claimWaits: map[string]*claimWait{}, sendBacks: map[string]string{}, decisionWaits: map[string]bool{}, fixWaits: map[string]bool{},

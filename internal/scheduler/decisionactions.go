@@ -256,13 +256,36 @@ func (s *Scheduler) readCriteria(ctx context.Context, key string) (string, error
 	return tracker.Criteria(t.Description), nil
 }
 
+// unappliedWhy is why d is open again after err, as the decision keeps it.
+// The same words as last time mean the failure was reported already.
+func unappliedWhy(d store.PersonDecision, err error) string {
+	return fmt.Sprintf("applying option %d in the tracker failed: %v. Its tickets stay held; answer it again once the tracker is fixed.", d.Answer, err)
+}
+
+// reportFailedActions says on each of d's tickets, once, that the chosen
+// option's tracker changes failed and what to do by hand.
+func (s *Scheduler) reportFailedActions(ctx context.Context, d store.PersonDecision, err error) {
+	if d.ApplyError == unappliedWhy(d, err) {
+		return
+	}
+	var todo []string
+	for _, act := range d.Actions {
+		if act.Option == d.Answer {
+			todo = append(todo, actionWhat(act))
+		}
+	}
+	for _, key := range d.Tickets {
+		s.comment(ctx, key, fmt.Sprintf("afm could not apply decision %d's tracker changes: %v.\n\nThe decision is open again in afm's inbox, and afm does not try it again until it is answered. "+
+			"To do it by hand instead: %s. Then answer option %d again: afm sees what is done and carries on.", d.ID, err, strings.Join(todo, "; "), d.Answer))
+	}
+}
+
 // reopenUnapplied puts a decision whose tracker changes failed back to its
 // person, open with the error, so its tickets stay held and the inbox says
 // why.
 func (s *Scheduler) reopenUnapplied(ctx context.Context, d store.PersonDecision, err error) {
-	why := fmt.Sprintf("applying option %d in the tracker failed: %v. Its tickets stay held; answer it again once the tracker is fixed.", d.Answer, err)
 	s.log.Warn("apply a decision's tracker changes; it is open again", "decision", d.ID, "err", err)
-	if rerr := s.d.Decisions.ReopenPersonDecision(ctx, d.ID, why); rerr != nil {
+	if rerr := s.d.Decisions.ReopenPersonDecision(ctx, d.ID, unappliedWhy(d, err)); rerr != nil {
 		s.log.Warn("reopen a decision whose tracker changes failed", "decision", d.ID, "err", rerr)
 	}
 }
