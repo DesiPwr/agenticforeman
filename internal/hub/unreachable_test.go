@@ -98,3 +98,45 @@ func TestAnUnreachableGateToolIsToldAndRecorded(t *testing.T) {
 		t.Errorf("event body = %+v (%v), want the server, ticket and reviewer", b, err)
 	}
 }
+
+// A call that did not fail holds the ticket only when its response is
+// itself a connection error, not when the data it returned mentions one.
+func TestASuccessfulToolResponseIsUnreachableOnlyWhenItIsAnError(t *testing.T) {
+	f := newFixture(t)
+	builder := f.server(t, RoleBuilder, "builder-DEV-1", "DEV-1")
+	blocks := func(text string) any { return []map[string]string{{"type": "text", "text": text}} }
+
+	for _, tt := range []struct {
+		name     string
+		response any
+		want     bool
+	}{
+		{"a comment that quotes an error", blocks("Comments on ABC-12:\n1. the run stopped: connect ETIMEDOUT"), false},
+		{"structured data", blocks(`[{"id":1,"body":"connect ETIMEDOUT 10.0.0.5:5432"}]`), false},
+		{"a structured object", blocks(`{"comments":[{"body":"Error: connect ETIMEDOUT"}]}`), false},
+		{"a record with an error field", blocks(`{"id":7,"error":"connect ETIMEDOUT"}`), false},
+		{"a string result", "2 rows\njob-1 | ETIMEDOUT", false},
+		{"rows under an error column", blocks("error_message | count\nconnect ETIMEDOUT | 3"), false},
+		{"an object with no error flag", map[string]any{"isError": false, "content": blocks("connect ETIMEDOUT")}, false},
+		{"an error message", blocks("Error: connect ETIMEDOUT 10.0.0.5:5432"), true},
+		{"a bare socket error", blocks("connect ECONNREFUSED 10.0.0.5:5432"), true},
+		{"a named exception", `OperationalError: could not translate host name "db"`, true},
+		{"a client library error", blocks("getaddrinfo ENOTFOUND db.internal"), true},
+		{"a server that is not connected", `MCP server "pg" is not connected`, true},
+		{"a tool's own wording", blocks("Failed to connect to the database"), true},
+		{"an MCP error", "MCP error -32000: Connection refused", true},
+		{"an error object", blocks(`{"error":"connect ETIMEDOUT"}`), true},
+		{"the MCP error flag", map[string]any{"isError": true, "content": blocks("query failed: connect ETIMEDOUT")}, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			raw, err := json.Marshal(tt.response)
+			if err != nil {
+				t.Fatal(err)
+			}
+			msg, got := builder.toolUnreachable(HookInput{ToolName: "mcp__pg__query", ToolResponse: raw})
+			if got != tt.want {
+				t.Errorf("toolUnreachable(%s) = %q, %v, want %v", raw, msg, got, tt.want)
+			}
+		})
+	}
+}
