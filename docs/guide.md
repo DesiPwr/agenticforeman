@@ -538,7 +538,13 @@ words and the ledger here; it does not read the code to decide that something is
 inbox has one item for the version: approving it approves every proposal, dismissing it (with a
 reason) dismisses them all. Each proposal can also be decided on its own, which moves the ledger to
 the new version. Approving a new ticket creates it, or names a ticket that already carries the
-clause:
+clause.
+
+When later versions were taken in before a proposal is approved, the ticket does not stop at the
+proposal's version. Where the clause says the same from there on, approving takes the ticket
+straight to the latest version. Where it was changed or removed again, the ticket is carried up to
+the version before, and the next proposal, for that step, is added to the later version's intake;
+`afm intake approve` names it. Once none waits, `afm plan` no longer leaves the ticket out for that clause.
 
 ```sh
 afm intake proposals 4
