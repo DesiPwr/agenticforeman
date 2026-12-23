@@ -69,41 +69,54 @@ func TestProjectTunerHoldsTheDefaultIdleFloor(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			f := newBackendFixture(t)
-			withPacks(f)
-			ctx := context.Background()
-			if _, err := f.b.CreateProject(ctx, checked(t, api.Project{Name: "afm", Options: tt.o})); err != nil {
-				t.Fatal(err)
+			tick, turnOff := tunedFloor(t, tt.o)
+			if got := tick(); got != tt.want {
+				t.Fatalf("floor after a tick = %v, want %v", got, tt.want)
 			}
-			p, err := f.b.Project(ctx, "afm")
-			if err != nil {
-				t.Fatal(err)
-			}
-			started := cli.RunOptions{ProjectName: "afm"}.WithProject(p, map[string]bool{"ProjectName": true})
-			live := &fakeLive{cpuIdleFloor: -1} // so a tick that sets nothing shows
-			tune, err := projectTuner(ctx, f.st, started, pack.Default(), live, slog.New(slog.DiscardHandler))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := tune(ctx); err != nil {
-				t.Fatal(err)
-			}
-			if live.cpuIdleFloor != tt.want {
-				t.Fatalf("floor after a tick = %v, want %v", live.cpuIdleFloor, tt.want)
-			}
-			s := p.Options.Settings()
-			s.CPUIdleFloorOff = true
-			if _, err := f.b.SetProjectSettings(ctx, "afm", s, "ann", p.Version); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := tune(ctx); err != nil {
-				t.Fatal(err)
-			}
-			if live.cpuIdleFloor != 0 {
-				t.Fatalf("floor after it was turned off = %v, want 0", live.cpuIdleFloor)
+			turnOff()
+			if got := tick(); got != 0 {
+				t.Fatalf("floor after it was turned off = %v, want 0", got)
 			}
 		})
 	}
+}
+
+// tunedFloor starts a run of a project kept with o and its live tuner. tick
+// runs the tuner once and gives the floor it set on the gate, -1 when it set
+// none; turnOff turns the project's floor off.
+func tunedFloor(t *testing.T, o api.RunOptions) (tick func() float64, turnOff func()) {
+	t.Helper()
+	f := newBackendFixture(t)
+	withPacks(f)
+	ctx := context.Background()
+	if _, err := f.b.CreateProject(ctx, checked(t, api.Project{Name: "afm", Options: o})); err != nil {
+		t.Fatal(err)
+	}
+	p, err := f.b.Project(ctx, "afm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := cli.RunOptions{ProjectName: "afm"}.WithProject(p, map[string]bool{"ProjectName": true})
+	live := &fakeLive{}
+	tune, err := projectTuner(ctx, f.st, started, pack.Default(), live, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tick = func() float64 {
+		live.cpuIdleFloor = -1
+		if _, err := tune(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return live.cpuIdleFloor
+	}
+	turnOff = func() {
+		s := p.Options.Settings()
+		s.CPUIdleFloorOff = true
+		if _, err := f.b.SetProjectSettings(ctx, "afm", s, "ann", p.Version); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return tick, turnOff
 }
 
 // The Setup screen's capacity says the floor in force, and whether it is
