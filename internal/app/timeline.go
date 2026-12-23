@@ -440,6 +440,8 @@ var appliedSteps = map[string][2]string{
 	scheduler.StepWaived: {"planned", "Review finding waived by a person for decision %d"},
 	// It asked to waive a finding, and none open was named.
 	scheduler.StepNotWaived: {"planned", "No review finding waived for decision %d"},
+	// Its answer parks it, which only holds in the run that filed it.
+	scheduler.StepNotParked: {"planned", "Not parked by decision %d, filed in an earlier run"},
 }
 
 // appliedStep is one step of applying a person's decision, naming who

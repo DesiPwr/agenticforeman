@@ -35,6 +35,7 @@ const (
 	StepOrdered     = "ordered"      // it waits for another ticket to merge, as the tracker blocks link Link says
 	StepOrderFailed = "order_failed" // that link could not be made, so a person must
 	StepNotWaived   = "not_waived"   // the answer asked to waive a finding and waived none
+	StepNotParked   = "not_parked"   // the answer parks it, but was filed in an earlier run
 	// A ticket request's steps, on the ticket that asked.
 	StepRequest        = "request"          // the answer was carried out
 	StepFiled          = decision.StepFiled // the ticket it asked for was filed, as Filed
