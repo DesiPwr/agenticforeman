@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"flag"
 	"fmt"
@@ -164,9 +165,12 @@ func (a App) parseIntakeApprove(args []string) (apiCall, error) {
 		if err != nil {
 			return err //nolint:wrapcheck // the client's errors name the call
 		}
-		carries := fmt.Sprintf("%s carries %s.", p.Ticket, p.NewClause)
+		carries := fmt.Sprintf("%s carries %s.", p.Ticket, cmp.Or(p.Carried, p.NewClause))
 		if p.NewClause == "" {
 			carries = fmt.Sprintf("%s no longer carries %s.", p.Ticket, p.OldClause)
+		}
+		if p.Next != 0 {
+			carries += fmt.Sprintf("\nA later version changed it again: proposal %d asks %s to take that.", p.Next, p.Ticket)
 		}
 		return say(w, "Approved proposal %d: %s\n%s", p.ID, carries, trackerLines(p))
 	}, nil
