@@ -173,7 +173,9 @@ func checkReopened(t *testing.T, status string) {
 // it: afm creates a ticket carrying only the changed clause.
 func TestApproveEditOnAFinishedTicketProposesAFollowUp(t *testing.T) {
 	t.Parallel()
-	for _, status := range []string{"Done", "Ready for QA"} {
+	// The last three are later than done in a team's workflow, so only afm's
+	// record of the merge says they are finished.
+	for _, status := range []string{"Done", "Ready for QA", "Deployed", "Completed", "UAT"} {
 		t.Run(status, func(t *testing.T) {
 			t.Parallel()
 			checkFollowUp(t, status)

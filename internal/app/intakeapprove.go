@@ -10,6 +10,7 @@ import (
 	"github.com/DesiPwr/agenticforeman/internal/api"
 	"github.com/DesiPwr/agenticforeman/internal/hub"
 	"github.com/DesiPwr/agenticforeman/internal/intake"
+	"github.com/DesiPwr/agenticforeman/internal/pack"
 	"github.com/DesiPwr/agenticforeman/internal/scheduler"
 	"github.com/DesiPwr/agenticforeman/internal/store"
 	"github.com/DesiPwr/agenticforeman/internal/tracker"
@@ -149,10 +150,11 @@ func (b *backend) toTracker(ctx context.Context, p store.IntakeProposal, by stri
 	return out
 }
 
-// stageOf is how far tk's work is. The tracker's status alone says it is
-// finished (see pastQA), as a merged ticket may have been sent back since;
-// only when the status is not known does afm's record of a merge say so.
-// Building or in review is in progress. It returns afm's record, if any.
+// stageOf is how far tk's work is. It is finished when its status is Ready
+// for QA or later (see pastQA), or when afm merged it and the status does
+// not reopen the work: a team may move a shipped ticket on to statuses afm
+// does not know, such as Deployed. Building or in review is in progress. It
+// returns afm's record, if any.
 func (b *backend) stageOf(ctx context.Context, tk tracker.Ticket) (stage, *done, error) {
 	newest, err := b.newestTickets(ctx)
 	if err != nil {
@@ -165,13 +167,21 @@ func (b *backend) stageOf(ctx context.Context, tk tracker.Ticket) (stage, *done,
 	s := b.cfg.Pack.Statuses
 	is := func(name string) bool { return name != "" && tk.Status == name }
 	switch {
-	case pastQA(tk.Status, s.Done, s.QAFailed), tk.Status == "" && nt != nil && nt.ticket.State == scheduler.StateDone:
+	case pastQA(tk.Status, s.Done, s.QAFailed),
+		nt != nil && nt.ticket.State == scheduler.StateDone && !reopens(tk.Status, s):
 		return finished, nt, nil
 	case nt != nil && runLive(nt.run) && slices.Contains([]string{scheduler.StateQueued, scheduler.StateBuilding, scheduler.StateReview}, nt.ticket.State),
 		is(s.Building), is(s.Review):
 		return inProgress, nt, nil
 	}
 	return notStarted, nt, nil
+}
+
+// reopens says whether status is one of the pack's that puts a ticket's work
+// back with afm: ready, building, in review or QA failed.
+func reopens(status string, s pack.Statuses) bool {
+	return status != "" && slices.ContainsFunc([]string{s.Ready, s.Building, s.Review, s.QAFailed},
+		func(name string) bool { return strings.EqualFold(name, status) })
 }
 
 // comment is what the ticket is told about the change.
