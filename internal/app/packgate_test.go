@@ -100,7 +100,7 @@ func TestReviewerArgsAddOnlyTheGatesTools(t *testing.T) {
 	gated := strings.Join(reviewerArgs("rt:branch-review", []string{"mcp__postgres-stage__query", "Bash(go test *)"}, false), " ")
 	// A skill's allowed-tools cannot add a write tool past the deny list;
 	// the hub's hook holds Bash to the git reads and the gate's commands.
-	want := "--permission-mode dontAsk --allowedTools Read,Grep,Glob,Bash(git diff *),Bash(git log *),Bash(git show *),Skill,mcp__postgres-stage__query,Bash(go test *) " +
+	want := "--permission-mode dontAsk --allowedTools Read,Grep,Glob,Bash(git diff *),Bash(git log *),Bash(git show *),mcp__afm__contract_get,Skill,mcp__postgres-stage__query,Bash(go test *) " +
 		"--disallowedTools Write,Edit,MultiEdit,NotebookEdit"
 	if gated != want {
 		t.Errorf("gated reviewer args =\n%s\nwant\n%s", gated, want)
@@ -116,7 +116,7 @@ func TestGateConfigTakesThePacksGate(t *testing.T) {
 	o := cli.RunOptions{Checks: []string{"make test"}, Base: "develop", GateSkill: "rt:branch-review", GateTools: []string{"mcp__pg__query"},
 		GateMaySkip: []string{"tickets.py"}, GateMustRun: []string{"go test"}, StackTestCommand: "go test -run {test} {package}"}
 	cfg := gateConfig(o, nil, nil, 0, nil)
-	if cfg.GateSkill != "rt:branch-review" || cfg.GateBase != "develop" || !slices.Contains(cfg.ReviewerArgs, "Read,Grep,Glob,Bash(git diff *),Bash(git log *),Bash(git show *),Skill,mcp__pg__query,mcp__afm__stack_test") {
+	if cfg.GateSkill != "rt:branch-review" || cfg.GateBase != "develop" || !slices.Contains(cfg.ReviewerArgs, "Read,Grep,Glob,Bash(git diff *),Bash(git log *),Bash(git show *),mcp__afm__contract_get,Skill,mcp__pg__query,mcp__afm__stack_test") {
 		t.Errorf("gate config = skill %q base %q args %v", cfg.GateSkill, cfg.GateBase, cfg.ReviewerArgs)
 	}
 	if !slices.Equal(cfg.GateMaySkip, o.GateMaySkip) || !slices.Equal(cfg.GateMustRun, o.GateMustRun) || !cfg.StackTest {
