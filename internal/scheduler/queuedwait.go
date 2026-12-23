@@ -15,6 +15,19 @@ func queuedWait(why string) bool {
 		strings.HasPrefix(why, WaitPlanUsage) || strings.HasPrefix(why, WaitPinned)
 }
 
+// stillWaits puts a ticket kept waiting for a machine back among those the
+// run goes on for. The listing that did not have it ready forgot it
+// (forgetRoomWaits, and pinWaits starting afresh), and the wait clears by
+// itself, so the run must not end on it.
+func (l *loop) stillWaits(key, why string) {
+	switch {
+	case strings.HasPrefix(why, WaitCapacity), strings.HasPrefix(why, WaitPlanUsage):
+		l.roomWait[key] = true
+	case strings.HasPrefix(why, WaitPinned):
+		l.pinWaits[key] = true
+	}
+}
+
 // keepQueued keeps a ticket waiting its turn in the queue when the tracker
 // no longer lists it ready. Found in the in-progress status, it keeps its
 // wait. Waiting for a builder or capacity, nothing is building it and
@@ -30,6 +43,7 @@ func (s *Scheduler) keepQueued(ctx context.Context, l *loop, key string) {
 		return
 	}
 	s.markQueued(ctx, l, key, why)
+	l.stillWaits(key, why)
 	if why == WaitBuilderRunning {
 		return
 	}
