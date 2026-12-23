@@ -48,6 +48,13 @@ func TestUnchangedOnRemoteReadsAPushedBranch(t *testing.T) {
 	if _, same, err := read(context.Background(), "afm/dev-7", run(worker, "rev-parse", "HEAD")); err != nil || same {
 		t.Errorf("with a file: unchanged %v, %v; want changed", same, err)
 	}
+	// A worker that pushed nothing: its head is read against the base alone.
+	if commits, same, err := read(context.Background(), "", run(clone, "rev-parse", "HEAD")); err != nil || !same || len(commits) != 0 {
+		t.Errorf("nothing pushed: %q, %v, %v; want unchanged with no commit", commits, same, err)
+	}
+	if _, _, err := read(context.Background(), "", ""); err == nil {
+		t.Error("no head: want an error")
+	}
 	if _, _, err := read(context.Background(), "afm/gone", "HEAD"); err == nil {
 		t.Error("a branch the remote lacks: want an error")
 	}

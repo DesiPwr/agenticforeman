@@ -327,7 +327,7 @@ func (w *RunWorkers) publishPR(ctx context.Context, t tracker.Ticket, res worker
 	branch := g.Plan.Branch
 	at, err := remoteHead(ctx, w.run.Remote, branch)
 	if err != nil {
-		return github.PR{}, err
+		return github.PR{}, w.pushedNothing(ctx, res, g, err)
 	}
 	if at != res.Head {
 		return github.PR{}, fmt.Errorf("publish %s: the machine that built it reported %s pushed at %q, but the remote has it at %q", t.Key, branch, res.Head, at)
@@ -383,6 +383,25 @@ func (w *RunWorkers) unchanged(ctx context.Context, res workerproto.Result, bran
 	return &ship.NoChange{Branch: branch, Summary: res.Why, Commits: commits}
 }
 
+// pushedNothing is why a result whose branch could not be read on the remote
+// ends: a *ship.NoChange when there is no branch because the worker's builder
+// committed nothing, its head holding no commit the base lacks, else missing.
+// A worker pushes only a head that moved, so no commit means no branch.
+func (w *RunWorkers) pushedNothing(ctx context.Context, res workerproto.Result, g workerproto.WorkGrant, missing error) error {
+	e := g.Earlier
+	if !errors.Is(missing, errNoBranch) || (e != nil && e.PR != 0) || res.Head == "" || w.run.Unchanged == nil {
+		return missing
+	}
+	commits, same, err := w.run.Unchanged(ctx, "", res.Head)
+	if err != nil {
+		return fmt.Errorf("%w; its head %q could not be read against the base: %w", missing, res.Head, err)
+	}
+	if !same || len(commits) > 0 {
+		return missing
+	}
+	return fmt.Errorf("publish %s: %w", g.Ticket.Key, &ship.NoChange{Branch: g.Plan.Branch, Summary: res.Why})
+}
+
 // OpenFinder finds the pull request open from a branch. *github.Client is
 // one; without it a branch's open pull request the grant did not name is
 // found only by gh pr create refusing a second.
@@ -434,10 +453,12 @@ func remoteHead(ctx context.Context, remote, branch string) (string, error) {
 	}
 	sha, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\t")
 	if sha == "" {
-		return "", fmt.Errorf("read %s on the remote: the remote has no such branch", branch)
+		return "", fmt.Errorf("read %s on the remote: %w", branch, errNoBranch)
 	}
 	return sha, nil
 }
+
+var errNoBranch = errors.New("the remote has no such branch")
 
 // The bodies of the desk's events.
 type (

@@ -484,7 +484,7 @@ func (j *job) publish(ctx context.Context, summary string) (github.PR, error) {
 		if err == nil {
 			break
 		}
-		if err := j.afterRefusal(ctx, err, &p); err != nil {
+		if err := j.afterRefusal(ctx, j.holdUncommitted(ctx, err), &p); err != nil {
 			return github.PR{}, fmt.Errorf("publish: %w", err)
 		}
 	}

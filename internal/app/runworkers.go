@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os/exec"
@@ -91,12 +92,20 @@ func workerRun(ctx context.Context, o cli.RunOptions, p pack.Pack, runID int64, 
 
 // unchangedOnRemote reads, in the conductor's clone dir, whether a head a
 // worker pushed to the remote at url differs from base by no file. It
-// fetches by address, so no ref of the clone moves under its sandboxes.
+// fetches by address, so no ref of the clone moves under its sandboxes. An
+// empty branch is a worker that pushed none: head is read against base alone.
 func unchangedOnRemote(dir, url, base string) func(ctx context.Context, branch, head string) ([]string, bool, error) {
 	return func(ctx context.Context, branch, head string) ([]string, bool, error) {
+		// An empty head would read the clone's own HEAD.
+		if head == "" {
+			return nil, false, errors.New("read the pushed head: there is none")
+		}
+		fetch := []string{"-C", dir, "fetch", "--quiet", "--no-write-fetch-head", "--no-tags", "--", url, "refs/heads/" + base}
+		if branch != "" {
+			fetch = append(fetch, "refs/heads/"+branch)
+		}
 		//nolint:gosec // G204: git with a fixed subcommand, on the run's own repo, remote and branches.
-		cmd := exec.CommandContext(ctx, "git", "-C", dir, "fetch", "--quiet", "--no-write-fetch-head", "--no-tags", "--",
-			url, "refs/heads/"+base, "refs/heads/"+branch)
+		cmd := exec.CommandContext(ctx, "git", fetch...)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return nil, false, fmt.Errorf("fetch %s and %s: %w: %s", base, branch, err, strings.TrimSpace(string(out)))
 		}

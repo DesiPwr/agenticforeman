@@ -2,14 +2,19 @@ package scheduler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/DesiPwr/agenticforeman/internal/checkoutput"
 	"github.com/DesiPwr/agenticforeman/internal/github"
 	"github.com/DesiPwr/agenticforeman/internal/ship"
+	"github.com/DesiPwr/agenticforeman/internal/store"
 )
 
 // noChangeShipper records and finishes tickets as the fake shipper does,
@@ -118,10 +123,75 @@ func builderGit(dir string, args ...string) error {
 type noChangeRun struct {
 	r    *rig
 	repo *realRepo
+	s    *Scheduler
 	done chan error
 }
 
-func startNoChangeRun(ctx context.Context, t *testing.T, build func(dir string) error) noChangeRun {
+func startNoChangeRun(ctx context.Context, t *testing.T, build func(dir string) error) *noChangeRun {
+	t.Helper()
+	n := prepareNoChangeRun(t, build)
+	n.run(ctx)
+	return n
+}
+
+func (n *noChangeRun) run(ctx context.Context) { n.done = runAsync(ctx, n.s) }
+
+// A builder that leaves its work uncommitted has not changed nothing: the
+// ticket is not finished, and its worktree keeps the work.
+func TestUncommittedWorkIsNotFinishedAsNoChange(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*waitLimit)
+	defer cancel()
+	n := startNoChangeRun(ctx, t, func(dir string) error {
+		return os.WriteFile(filepath.Join(dir, "fix.txt"), []byte("fixed\n"), 0o600)
+	})
+	if err := finish(t, n.done); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if tk := n.r.ticket(t, "DEV-1"); tk.State == StateDone {
+		t.Errorf("DEV-1 = %s, want it left for a person", tk.State)
+	}
+	if st := n.r.tracker.stateOf("DEV-1"); st == "Done" {
+		t.Error("the tracker has DEV-1 Done with its work uncommitted")
+	}
+	if c := strings.Join(n.r.tracker.commentsOn("DEV-1"), "\n"); strings.Contains(c, "No code changed") {
+		t.Errorf("comments = %q, want none saying no code changed", c)
+	}
+	if _, err := os.Stat(filepath.Join(worktreeOf(n.repo, "DEV-1"), "fix.txt")); err != nil {
+		t.Errorf("the uncommitted file is gone: %v", err)
+	}
+}
+
+// What afm's own checks left in the worktree is not the builder's work.
+func TestCheckOutputDoesNotKeepATicketFromBeingUnchanged(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*waitLimit)
+	defer cancel()
+	var n *noChangeRun
+	n = prepareNoChangeRun(t, func(dir string) error {
+		if err := builderGit(dir, "commit", "-q", "--allow-empty", "-m", opsRecord); err != nil {
+			return err
+		}
+		var werr error
+		wrote, err := checkoutput.Run(ctx, dir, "make test", func() {
+			werr = os.WriteFile(filepath.Join(dir, "coverage.out"), []byte("ok\n"), 0o600)
+		})
+		if err := errors.Join(err, werr); err != nil {
+			return err
+		}
+		body, err := json.Marshal(wrote)
+		if err != nil {
+			return fmt.Errorf("encode the check's record: %w", err)
+		}
+		_, err = n.r.store.AppendEvent(ctx, store.Event{RunID: n.r.runID, Kind: checkoutput.EventWrote, Subject: "DEV-1", Body: string(body)})
+		return err
+	})
+	n.run(ctx)
+	n.ended(t, 0)
+}
+
+// prepareNoChangeRun is startNoChangeRun before the run starts.
+func prepareNoChangeRun(t *testing.T, build func(dir string) error) *noChangeRun {
 	t.Helper()
 	repo := newRealRepo(t, "o/api")
 	r := newRig(t, "DEV-1")
@@ -137,12 +207,12 @@ func startNoChangeRun(ctx context.Context, t *testing.T, build func(dir string) 
 		t.Fatal(err)
 	}
 	s.d.Shipper = pub
-	return noChangeRun{r: r, repo: repo, done: runAsync(ctx, s)}
+	return &noChangeRun{r: r, repo: repo, s: s}
 }
 
 // ended waits for the run to end with DEV-1 done, with pull request pr, and
 // returns its comments.
-func (n noChangeRun) ended(t *testing.T, pr int) string {
+func (n *noChangeRun) ended(t *testing.T, pr int) string {
 	t.Helper()
 	if err := finish(t, n.done); err != nil {
 		t.Fatalf("Run: %v", err)

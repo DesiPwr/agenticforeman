@@ -4,11 +4,84 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/DesiPwr/agenticforeman/internal/ship"
 	"github.com/DesiPwr/agenticforeman/internal/workerproto"
 )
+
+// A worker whose builder committed nothing pushes no branch: that is no file
+// changed too, but a head the remote does not hold is still a push lost.
+func TestAWorkerThatPushedNothing(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		noHead   bool
+		commits  []string
+		readErr  error
+		wantNone bool
+	}{
+		{name: "nothing committed", wantNone: true},
+		{name: "commits never pushed", commits: []string{"feat: lost"}},
+		{name: "head unknown here", readErr: errors.New("bad object")},
+		{name: "no head", noHead: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			f := newFixture(t, online("ann", 1))
+			f.rw.run.Unchanged = func(_ context.Context, branch, _ string) ([]string, bool, error) {
+				if branch != "" {
+					t.Errorf("asked to fetch %q, which the remote lacks", branch)
+				}
+				return tt.commits, true, tt.readErr
+			}
+			head := startingHead(t, f.remote, tt.noHead)
+			done := f.build("ann")
+			g := ask(t, f.desk, workerproto.WorkRequest{Machine: "ann", Slots: 1, Repos: []string{"acme/web"}})
+			if err := f.desk.Result(ctx, "ann", &workerproto.Result{Lease: g.Lease, Ticket: "DEV-7", Outcome: workerproto.OutcomeDone,
+				Branch: "afm/dev-7", Head: head, Why: "ran the repair"}); err != nil {
+				t.Fatalf("Result: %v", err)
+			}
+			checkPushedNothing(t, wait(t, done).err, tt.wantNone)
+			if n := f.prs.count(); n != 0 {
+				t.Errorf("opened %d pull requests, want none", n)
+			}
+		})
+	}
+}
+
+// startingHead is where a worker that commits nothing stays, the remote's
+// main; empty for none.
+func startingHead(t *testing.T, remote string, none bool) string {
+	t.Helper()
+	if none {
+		return ""
+	}
+	head, err := remoteHead(context.Background(), remote, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return head
+}
+
+// checkPushedNothing checks a build that pushed nothing ended with a
+// NoChange, or else told the missing branch.
+func checkPushedNothing(t *testing.T, err error, wantNone bool) {
+	t.Helper()
+	var none *ship.NoChange
+	if got := errors.As(err, &none); got != wantNone {
+		t.Fatalf("Build = %v; want a NoChange: %v", err, wantNone)
+	}
+	if !wantNone && (err == nil || !strings.Contains(err.Error(), "no such branch")) {
+		t.Errorf("Build = %v; want the missing branch told", err)
+	}
+	if wantNone && (none.Summary != "ran the repair" || none.Branch != "afm/dev-7") {
+		t.Errorf("NoChange = %+v", none)
+	}
+}
 
 // A worker's pushed branch with no file changed opens no pull request: the
 // build ends with what its builder recorded, and the lease ends.
