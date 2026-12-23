@@ -12,10 +12,11 @@ import (
 // "could not run" name nothing that did not run.
 
 var (
-	// qualified are words after a match that say where or how rather than
-	// what, as in "could not run or verify".
-	qualified = regexp.MustCompile(`(?i)^(?:\s+(?:(?:or|and)\s+(?:read|verify|check|confirm)|` +
-		`(?:in|from)\s+(?:this|my)\s+[\w-]+|locally))+[\s*_:]*$`)
+	// filler are words beside a match that say how, where or why rather than
+	// what, as in "could not run or verify" and "could not run, and why". A
+	// verb counts only when joined on, as it can also name a command.
+	filler = regexp.MustCompile(`(?i)\b(?:(?:or|and|not)\s+(?:read|verify|verified|check|confirm|confirmed)|` +
+		`(?:in|from)\s+(?:this|my)\s+[\w-]+|(?:and|or)\s+(?:the\s+)?reasons?|why|locally)\b`)
 	// clauseEnd ends the clause before a match's own.
 	clauseEnd = regexp.MustCompile(`[.!?]\s|[,;:]`)
 	// lead is markup and joining words that begin a clause.
@@ -50,11 +51,4 @@ func namedSubject(before string) string {
 		return ""
 	}
 	return strings.ReplaceAll(before, "**", "")
-}
-
-// namedAfter says whether s, which begins with a match, goes on to name what
-// could not run.
-func namedAfter(s string) bool {
-	s = sentence(s)
-	return !namesNothing(s) && !qualified.MatchString(s[len(couldNotRun):])
 }

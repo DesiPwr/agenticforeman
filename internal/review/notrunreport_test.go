@@ -186,6 +186,9 @@ func TestGateReportStatementInATitleStillHolds(t *testing.T) {
 		{"heading", "## I could not run the database migration", "could not run the database migration"},
 		{"where it names it", "**I could not run on the real database**", "could not run on the real database"},
 		{"two verbs and a name", "**I could not run or verify the migration**", "could not run or verify the migration"},
+		{"a name and why", "**I could not run the database migration, and why**", "could not run the database migration, and why"},
+		{"a name after a slash", "## Not verified / could not run the database migration", "could not run the database migration"},
+		{"a named subject before a slash", "## The linter could not run / not verified", "The linter could not run / not verified"},
 		{"bold, named before", "**The integration tests could not run**", "The integration tests could not run"},
 		{"plain, named before", "The integration tests could not run.", "The integration tests could not run"},
 		{"part bold, named before", "**The integration tests** could not run", "The integration tests could not run"},
@@ -214,6 +217,13 @@ func TestGateReportTitlesStayTitles(t *testing.T) {
 		"## Checks I could not run locally",
 		"## What I could not run in this sandbox",
 		"**Could not run or verify in this environment**:",
+		"**What I could not run and why**",
+		"## Could not run / not verified",
+		"## Checks I could not run (and why)",
+		"**Anything I could not run, read or verify**",
+		"## What I could not run, and the reasons",
+		"## Not verified / could not run",
+		"## Not verified (could not run)",
 	} {
 		t.Run(report, func(t *testing.T) {
 			if v := held(t, gateOK(report)); v.incomplete != "" {

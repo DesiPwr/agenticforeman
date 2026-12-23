@@ -69,7 +69,7 @@ func notRunItem(line string, at []int, title bool) (string, bool) {
 		return m, true
 	}
 	subject := namedSubject(before)
-	if negated(before, m, after) || title && subject == "" && !namedAfter(line[at[0]:]) {
+	if negated(before, m, after) || title && subject == "" && namesNothing(sentence(line[at[0]:])) {
 		return "", false
 	}
 	// notRun cuts at a colon or a dot, so a match naming nothing is read
@@ -104,7 +104,7 @@ func negated(before, match, after string) bool {
 // check, which holds nothing unless the marker or not_run says more. Words
 // for a kind of check, such as "checks" or "suite", name one.
 func namesNothing(m string) bool {
-	return isCouldNotRun(m) && !slices.ContainsFunc(rawWords(m), func(w string) bool {
+	return isCouldNotRun(m) && !slices.ContainsFunc(rawWords(filler.ReplaceAllString(m, " ")), func(w string) bool {
 		return !gapWords[w] && !emptyWords[w]
 	})
 }
