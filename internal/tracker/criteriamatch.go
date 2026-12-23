@@ -5,6 +5,7 @@ import (
 	"html"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -26,6 +27,9 @@ var (
 	strong   = regexp.MustCompile(`\*\*([^*]+)\*\*|~~([^~]+)~~`)
 	emphasis = regexp.MustCompile(`(^|[^\pL\pN_*\\])(?:\*([^\s*](?:[^*]*[^\s*])?)\*|__([^_]+)__|_([^\s_](?:[^_]*[^\s_])?)_)($|[^\pL\pN_*])`)
 	escaped  = regexp.MustCompile("\\\\([!-/:-@\\[-`{-~])")
+	// quoteEscape is a quote with however many backslashes: a request or a
+	// decision can escape one more than once on its way here.
+	quoteEscape = regexp.MustCompile(`\\+(["'])`)
 )
 
 // plainCriterion is s as a reader sees it: links as their text, without
@@ -41,6 +45,7 @@ func plainCriterion(s string) string {
 		s = emphasis.ReplaceAllString(s, "$1$2$3$4$5")
 	}
 	s = strings.ReplaceAll(s, "`", "")
+	s = quoteEscape.ReplaceAllString(s, "$1")
 	s = escaped.ReplaceAllString(s, "$1")
 	return strings.Join(strings.Fields(quoteForms.Replace(html.UnescapeString(s))), " ")
 }
@@ -68,8 +73,10 @@ func SameCriterion(a, b string) bool {
 }
 
 // FindCriterion is the item of items that c quotes, as the ticket has it:
-// the one equal to it, else the only one SameCriterion says it is. None, or
-// a quote that fits different items, wraps ErrNoCriterion.
+// the one equal to it, else the only one SameCriterion says it is. A c that
+// is itself a quoted string, as afm's messages show a criterion, is read
+// unquoted when it fits nothing as it stands. None, or a quote that fits
+// different items, wraps ErrNoCriterion.
 func FindCriterion(items []string, c string) (string, error) {
 	want := collapse(c)
 	var found []string
@@ -85,6 +92,9 @@ func FindCriterion(items []string, c string) (string, error) {
 	case 1:
 		return found[0], nil
 	case 0:
+		if text, err := strconv.Unquote(strings.TrimSpace(c)); err == nil {
+			return FindCriterion(items, text)
+		}
 		return "", fmt.Errorf("%q is not one of the ticket's criteria: %w", c, ErrNoCriterion)
 	}
 	return "", fmt.Errorf("%q fits %d of the ticket's criteria, so which one is meant is unclear: %w", c, len(found), ErrNoCriterion)
