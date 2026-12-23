@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/DesiPwr/agenticforeman/internal/plan"
 	"github.com/DesiPwr/agenticforeman/internal/store"
 	"github.com/DesiPwr/agenticforeman/internal/tracker"
+	"github.com/DesiPwr/agenticforeman/internal/tracker/commandtracker"
 )
 
 const (
@@ -109,6 +111,106 @@ func TestARequestMadeByHandIsApplied(t *testing.T) {
 	}
 	if got := tracker.CriteriaItems(read("XY-4077").Description); len(got) != 2 {
 		t.Errorf("XY-4077 criteria = %q, want them left as made by hand", got)
+	}
+}
+
+// writesRefused is a command tracker that reads tickets and refuses every
+// write to their criteria and Requirements.
+type writesRefused struct{ *commandtracker.Tracker }
+
+var errForbidden = errors.New("403 forbidden")
+
+func (writesRefused) EditCriteria(context.Context, string, tracker.CriteriaEdit) error {
+	return errForbidden
+}
+
+func (writesRefused) EditRequirements(context.Context, string, tracker.RequirementsEdit) error {
+	return errForbidden
+}
+
+// Where afm cannot write, following the report of a failed move by hand and
+// answering again applies the request.
+func TestARequestMadeByHandWhereAfmCannotWrite(t *testing.T) {
+	t.Parallel()
+	const clause = "REQ-1.1"
+	for name, c := range map[string]struct {
+		clauses []string
+		cannot  func(open func(string) *commandtracker.Tracker) tracker.Tracker
+	}{
+		"a program without set_criteria": {cannot: func(open func(string) *commandtracker.Tracker) tracker.Tracker {
+			return open("nocriteria")
+		}},
+		"every write refused": {clauses: []string{clause}, cannot: func(open func(string) *commandtracker.Tracker) tracker.Tracker {
+			return writesRefused{open("")}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			src := linkedDesc
+			for _, id := range c.clauses {
+				src += "\n## Requirements\n\n* " + id + "\n"
+			}
+			open, read := cmdTrackerModes(t,
+				fakeCmdTicket{Key: "XY-4076", Title: "Chargebacks", Description: src, Status: "Todo"},
+				fakeCmdTicket{Key: "XY-4077", Title: "Search", Description: dstDesc, Status: "Todo"})
+			apply := moveRequestOn(t, c.cannot(open), c.clauses)
+			if got := apply(); !got.AppliedAt.IsZero() || !strings.Contains(got.ApplyError, "by hand") {
+				t.Fatalf("decision = %+v, want it open saying what to do by hand", got)
+			}
+			moveByHand(t, open(""), c.clauses)
+			if got := apply(); got.AppliedAt.IsZero() {
+				t.Fatalf("decision = %+v, want it applied", got)
+			}
+			if got := tracker.CriteriaItems(read("XY-4077").Description); len(got) != 2 {
+				t.Errorf("XY-4077 criteria = %q, want them as made by hand", got)
+			}
+		})
+	}
+}
+
+// moveRequestOn files a request on tr to move the linked criterion, with
+// clauses, and returns a func that answers it "apply", applies it and reads
+// the decision back.
+func moveRequestOn(t *testing.T, tr tracker.Tracker, clauses []string) func() store.PersonDecision {
+	t.Helper()
+	ctx := context.Background()
+	rg := newRig(t)
+	s := rg.scheduler(t, 1)
+	s.d.Tracker, s.d.Decisions = tr, rg.store
+	d, err := decision.FileRequest(ctx, rg.store, rg.runID, decision.Request{Ticket: "XY-4076", Summary: "Move",
+		Criterion: quotedPlain, MoveTo: []string{"XY-4077"}, Clauses: clauses, ProposedBy: "qa"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func() store.PersonDecision {
+		t.Helper()
+		if _, err := decision.Answer(ctx, rg.store, d.ID, "1", "", "Naresh", decision.ViaAfm); err != nil {
+			t.Fatal(err)
+		}
+		s.applyRequests(ctx, newLoop())
+		got, err := rg.store.PersonDecisionByID(ctx, d.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+}
+
+// moveByHand makes, as a person, the move of the linked criterion and its
+// clauses from XY-4076 to XY-4077.
+func moveByHand(t *testing.T, person *commandtracker.Tracker, clauses []string) {
+	t.Helper()
+	ctx := context.Background()
+	err := errors.Join(
+		person.EditCriteria(ctx, "XY-4077", tracker.CriteriaEdit{Add: []string{linkedCriterion}}),
+		person.EditCriteria(ctx, "XY-4076", tracker.CriteriaEdit{Remove: []string{linkedCriterion}}))
+	if len(clauses) > 0 {
+		err = errors.Join(err,
+			person.EditRequirements(ctx, "XY-4077", tracker.RequirementsEdit{Add: clauses}),
+			person.EditRequirements(ctx, "XY-4076", tracker.RequirementsEdit{Remove: clauses}))
+	}
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

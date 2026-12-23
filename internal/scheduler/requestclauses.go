@@ -191,8 +191,8 @@ func (m *move) apply(ctx context.Context, e ticketEdit) error {
 		}
 	}
 	if criteria {
-		if err := m.w.EditCriteria(ctx, e.key, e.criteria); err != nil {
-			return fmt.Errorf("editing %s's criteria failed: %w", e.key, err)
+		if err := m.editCriteria(ctx, e); err != nil {
+			return err
 		}
 		m.criteriaStep(ctx, e, source)
 	}
@@ -204,6 +204,54 @@ func (m *move) apply(ctx context.Context, e ticketEdit) error {
 	}
 	m.s.comment(ctx, e.key, m.commentFor(e, source)+note)
 	return nil
+}
+
+// editCriteria writes e's criteria, unless the ticket already reads as
+// they would leave it: a change a person made by hand passes even where
+// afm's write is refused.
+func (m *move) editCriteria(ctx context.Context, e ticketEdit) error {
+	done := m.reads(ctx, e.key, func(desc string) error {
+		return tracker.CheckEdited(tracker.CriteriaItems(desc), e.criteria)
+	})
+	if done {
+		return nil
+	}
+	if err := m.w.EditCriteria(ctx, e.key, e.criteria); err != nil {
+		return fmt.Errorf("editing %s's criteria failed: %w", e.key, err)
+	}
+	return nil
+}
+
+// reads reports whether key's description passes check. A ticket that
+// cannot be read does not, so its write is tried and says why it failed.
+func (m *move) reads(ctx context.Context, key string, check func(desc string) error) bool {
+	g, ok := m.s.d.Tracker.(ticketGetter)
+	if !ok {
+		return false
+	}
+	t, err := g.Get(ctx, key)
+	if err != nil {
+		m.s.log.Warn("read a ticket before editing it", "ticket", key, "err", err)
+		return false
+	}
+	return check(t.Description) == nil
+}
+
+// editRequirements writes e's clauses into the ticket's Requirements,
+// unless they already read so. It wraps tracker.ErrUnsupported where the
+// tracker cannot.
+func (m *move) editRequirements(ctx context.Context, e ticketEdit) error {
+	done := m.reads(ctx, e.key, func(desc string) error {
+		return tracker.CheckRequirementsEdited(tracker.RequirementsItems(desc), e.clauses)
+	})
+	if done {
+		return nil
+	}
+	rw := m.s.requirementsWriter()
+	if rw == nil {
+		return tracker.ErrUnsupported
+	}
+	return rw.EditRequirements(ctx, e.key, e.clauses)
 }
 
 func (m *move) criteriaStep(ctx context.Context, e ticketEdit, source bool) {
@@ -237,10 +285,7 @@ func (m *move) clauses(ctx context.Context, e ticketEdit) (string, error) {
 		changed = append(changed, "lost "+strings.Join(e.clauses.Remove, ", "))
 	}
 	fmt.Fprintf(&note, " Its Requirements %s.", strings.Join(changed, " and "))
-	err := tracker.ErrUnsupported
-	if rw := m.s.requirementsWriter(); rw != nil {
-		err = rw.EditRequirements(ctx, e.key, e.clauses)
-	}
+	err := m.editRequirements(ctx, e)
 	switch {
 	case errors.Is(err, tracker.ErrUnsupported):
 		note.WriteString(" Please make that change by hand, because afm cannot edit Requirements in this tracker.")
