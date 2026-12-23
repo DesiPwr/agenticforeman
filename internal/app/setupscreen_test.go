@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -277,7 +278,9 @@ func TestCapacityListsEachProjectsLimitsAndTheMachine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Projects) != 1 || got.Projects[0] != (api.ProjectLimits{Name: "widgets", Builders: 2, QA: 2, Reviewers: 1, MaxAgents: 6}) {
+	floor, _ := capacity.IdleFloor(runtime.GOOS, 0, false, 0)
+	want := api.ProjectLimits{Name: "widgets", Builders: 2, QA: 2, Reviewers: 1, MaxAgents: 6, CPUIdleFloor: floor, CPUIdleFloorDefault: true}
+	if len(got.Projects) != 1 || got.Projects[0] != want {
 		t.Errorf("projects = %+v; want widgets at 2 builders and the defaults", got.Projects)
 	}
 	if got.Machine.CPUs <= 0 || got.Machine.FreeMemoryMB != 8192 || !got.Machine.Room || got.Machine.LoadCap <= 0 {

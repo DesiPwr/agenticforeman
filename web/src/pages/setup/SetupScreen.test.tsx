@@ -21,8 +21,18 @@ const connections: Connection[] = [
 ];
 
 const capacity: Capacity = {
-  machine: { cpus: 10, free_memory_mb: 8192, load: 2.5, load_cap: 10, memory_floor_mb: 2048, room: true },
-  projects: [{ name: "widgets", builders: 4, qa: 2, reviewers: 1, max_agents: 6 }],
+  machine: {
+    cpus: 10,
+    free_memory_mb: 8192,
+    load: 2.5,
+    load_cap: 10,
+    memory_floor_mb: 2048,
+    cpu_idle: 80,
+    cpu_idle_floor: 25,
+    cpu_idle_floor_default: true,
+    room: true,
+  },
+  projects: [{ name: "widgets", builders: 4, qa: 2, reviewers: 1, max_agents: 6, cpu_idle_floor: 10, cpu_idle_floor_default: false }],
   servers: [
     { name: "own", this: true, state: "up", version: "v1.2.0" },
     { name: "gone", state: "down", detail: "connection refused" },
@@ -175,7 +185,8 @@ describe("setup screen", () => {
     open();
     const box = await section("Capacity and servers");
     expect(await within(box).findByText(/10 CPUs/)).toBeInTheDocument();
-    expect(within(box).getByText(/widgets: 4 builders, 2 QA, 1 reviewer, 6 agents at most/)).toBeInTheDocument();
+    expect(within(box).getByText(/widgets: 4 builders, 2 QA, 1 reviewer, 6 agents at most/)).toHaveTextContent("CPU idle floor 10%");
+    expect(within(box).getByText(/10 CPUs/)).toHaveTextContent("CPU 80% idle, floor 25% (default)");
     expect(within(box).getByText("own").closest("li")).toHaveTextContent("v1.2.0");
     expect(within(box).getByText("gone").closest("li")).toHaveTextContent("Down");
     expect((await within(box).findByText("shop")).closest("li")).toHaveTextContent("ff0a78ee");

@@ -288,6 +288,8 @@ func projectChanges(pairs []string) (map[string]any, []string, error) {
 			changes[k] = n
 		} else if f, err := strconv.ParseFloat(v, 64); err == nil {
 			changes[k] = f
+		} else if v == "true" || v == "false" {
+			changes[k] = v == "true"
 		}
 	}
 	return changes, checks, nil
@@ -391,7 +393,7 @@ func writeSettings(w io.Writer, s api.Settings) error {
 		{"builders", s.Builders}, {"qa", s.QA}, {"reviewers", s.Reviewers}, {"max_agents", s.MaxAgents},
 		{"max_sandbox", s.MaxSandbox}, {"turn_timeout", s.TurnTimeout}, {"check_timeout", s.CheckTimeout},
 		{"review_rounds", s.ReviewRounds}, {"poll", s.Poll}, {"load_cap", s.LoadCap}, {"memory_floor_mb", s.MemoryFloorMB},
-		{"cpu_idle_floor", s.CPUIdleFloor}, {"check_repeat_max", s.CheckRepeatMax},
+		{"cpu_idle_floor", idleFloorText(s)}, {"check_repeat_max", s.CheckRepeatMax},
 	}
 	for _, r := range rows {
 		if err := say(w, "%-15s %v\n", r.name, r.value); err != nil {
@@ -399,6 +401,15 @@ func writeSettings(w io.Writer, s api.Settings) error {
 		}
 	}
 	return nil
+}
+
+// idleFloorText is the CPU idle floor in force, saying when it is the
+// default.
+func idleFloorText(s api.Settings) string {
+	if s.CPUIdleFloorDefault {
+		return fmt.Sprintf("%v (default)", s.CPUIdleFloor)
+	}
+	return fmt.Sprint(s.CPUIdleFloor)
 }
 
 // writeHistory prints one line per setting changed: when, who, the setting

@@ -32,7 +32,27 @@ const (
 	DefaultSandboxMemory = 600 << 20 // 600 MiB for each new sandbox
 	DefaultUsageMax      = 0.8
 	DefaultWeeklyCap     = 0.95
+	// DefaultDarwinIdleFloor is the CPU idle floor, in percent, of a run
+	// on macOS that sets neither a floor nor a load cap: the load average
+	// there reads busy while the CPU is free.
+	DefaultDarwinIdleFloor = 25
 )
+
+// IdleFloor is the CPU idle floor in force on goos for a run that sets
+// floor, turns it off with off, or sets loadCap, and whether it is the
+// platform's default because the run sets none of them. What a run sets
+// wins; a floor over zero wins over the load cap.
+func IdleFloor(goos string, floor float64, off bool, loadCap float64) (inForce float64, isDefault bool) {
+	switch {
+	case floor > 0:
+		return floor, false
+	case off || loadCap > 0:
+		return 0, false
+	case goos == "darwin":
+		return DefaultDarwinIdleFloor, true
+	}
+	return 0, true
+}
 
 // Unknown marks a reading that could not be taken; its check is skipped.
 const Unknown = -1

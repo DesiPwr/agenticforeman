@@ -181,7 +181,17 @@ export function fakeClient(over: Partial<ApiClient> = {}): ApiClient {
     connections: async () => [],
     inspectRepo: none,
     capacity: async () => ({
-      machine: { cpus: 8, free_memory_mb: 8192, load: 1, load_cap: 8, memory_floor_mb: 2048, room: true },
+      machine: {
+        cpus: 8,
+        free_memory_mb: 8192,
+        load: 1,
+        load_cap: 8,
+        memory_floor_mb: 2048,
+        cpu_idle: 80,
+        cpu_idle_floor: 0,
+        cpu_idle_floor_default: true,
+        room: true,
+      },
       projects: [],
       servers: [],
     }),

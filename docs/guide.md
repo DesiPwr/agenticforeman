@@ -362,7 +362,9 @@ project's settings are its pool sizes (`builders`, `qa`, `reviewers`), `max_agen
 capacity: `load_cap` (0: the number of CPUs), `memory_floor_mb` (0: 1024) and `cpu_idle_floor`, a
 percent of CPU idle under which no new ticket starts, in place of the load cap (0: off). On macOS the
 load average counts threads waiting on disk and Docker's VM, so it can read busy while the CPU is
-idle; `cpu_idle_floor` gates on the CPU itself. `afm run --continue <run>` also takes `--builders`,
+idle; `cpu_idle_floor` gates on the CPU itself. So on macOS a project that sets neither
+`cpu_idle_floor` nor `load_cap` has a floor of 25; on Linux it has the load cap. `cpu_idle_floor=0`
+turns the floor off, and `cpu_idle_floor_off=false` goes back to the default. `afm run --continue <run>` also takes `--builders`,
 `--max-sandbox`, `--load-cap`, `--memory-floor-mb` and `--cpu-idle-floor`. `project set` changes them while its
 runs build: each run takes the change at its next scaler tick (every 30 seconds), with no restart,
 and records a `settings_changed` event naming who changed what. Every change is also kept in the

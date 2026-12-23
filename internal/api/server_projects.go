@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"runtime"
 	"strconv"
 	"strings"
 )
@@ -59,7 +60,7 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	p, err := s.b.Project(r.Context(), r.PathValue("name"))
-	s.answer(w, p.Options.Settings(), err)
+	s.answer(w, p.Options.Settings().InForce(runtime.GOOS), err)
 }
 
 func (s *Server) projectHistory(w http.ResponseWriter, r *http.Request) {
@@ -92,7 +93,7 @@ func (s *Server) setSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	got, err := s.b.SetProjectSettings(r.Context(), name, set, by, p.Version)
-	s.answer(w, got, err)
+	s.answer(w, got.InForce(runtime.GOOS), err)
 }
 
 func (s *Server) ticketAgents(w http.ResponseWriter, r *http.Request) {

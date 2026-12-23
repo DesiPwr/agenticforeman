@@ -43,6 +43,9 @@ func (c ContinueOptions) Apply(o RunOptions) RunOptions {
 	set(&o.MemoryFloorMB, c.MemoryFloorMB)
 	setFloat(&o.LoadCap, c.LoadCap)
 	setFloat(&o.CPUIdleFloor, c.CPUIdleFloor)
+	if c.CPUIdleFloor != nil {
+		o.CPUIdleFloorOff = *c.CPUIdleFloor == 0
+	}
 	return o
 }
 

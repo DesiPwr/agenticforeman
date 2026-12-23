@@ -144,8 +144,14 @@ type MachineRoom struct {
 	Load          float64 `json:"load"`
 	LoadCap       float64 `json:"load_cap"`
 	MemoryFloorMB int64   `json:"memory_floor_mb"`
-	Room          bool    `json:"room"`
-	Why           string  `json:"why,omitempty"`
+	// CPUIdle is the percent of CPU idle, -1 when it cannot be read;
+	// CPUIdleFloor the floor new agents are held under in place of LoadCap,
+	// 0 for none, and CPUIdleFloorDefault whether that is the default.
+	CPUIdle             float64 `json:"cpu_idle"`
+	CPUIdleFloor        float64 `json:"cpu_idle_floor"`
+	CPUIdleFloorDefault bool    `json:"cpu_idle_floor_default"`
+	Room                bool    `json:"room"`
+	Why                 string  `json:"why,omitempty"`
 }
 
 // ProjectLimits are the most agents of each role a project's runs start.
@@ -155,6 +161,10 @@ type ProjectLimits struct {
 	QA        int    `json:"qa"`
 	Reviewers int    `json:"reviewers"`
 	MaxAgents int    `json:"max_agents"`
+	// The CPU idle floor the project's runs hold to, 0 for none, and
+	// whether that is the default.
+	CPUIdleFloor        float64 `json:"cpu_idle_floor"`
+	CPUIdleFloorDefault bool    `json:"cpu_idle_floor_default"`
 }
 
 // ServerState is one of the operator's servers: this one, or another
