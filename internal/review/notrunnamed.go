@@ -60,6 +60,11 @@ func dropReason(item string, mustRun []string, passed []gatenotes.Check) (string
 	// names a check: "not run: make test-integration" does.
 	whole := subjectWords(withoutAsides(item))
 	if len(whole) == 0 {
+		// "could not run the full suite" names checks in general, which no
+		// one passed check answers for.
+		if isCouldNotRun(item) && !namesNothing(item) {
+			return "", false
+		}
 		return droppedNoCheck, true
 	}
 	subject := subjectWords(subjectText(item))

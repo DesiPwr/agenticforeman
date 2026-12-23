@@ -154,7 +154,7 @@ func parseGate(text string, earlier ...string) (gateVerdict, error) {
 
 // incomplete says what a gate skill could not run, from its marker's flags
 // other than OK and BLOCKING, the block's not_run, and its replies' reports
-// outside the block saying something was not run. Empty means it ran in full. It
+// outside the block saying something was not run (see reportNotRun). Empty means it ran in full. It
 // also gives each thing not run as an item: one per marker flag, one per
 // part of not_run, and one per report match, for gate_may_skip to judge.
 func incomplete(fs []string, reported string, replies ...string) (string, []string) {
@@ -165,17 +165,21 @@ func incomplete(fs []string, reported string, replies ...string) (string, []stri
 			items = append(items, "its marker says "+f)
 		}
 	}
-	if r := strings.TrimSpace(reported); r != "" {
+	if r := plain(reported); r != "" {
 		why = append(why, r)
 		items = append(items, splitNotRun(r)...)
 	}
+	// With nothing from the marker or the block, a report's words must name
+	// something to hold the ticket.
+	bare := len(items) == 0
 	for _, reply := range replies {
 		report, _, _ := strings.Cut(reply, reviewFence)
-		for _, m := range notRun.FindAllString(report, -1) {
-			if m = strings.TrimSpace(m); !slices.Contains(why, m) {
-				why = append(why, m)
-				items = append(items, m)
+		for _, m := range reportNotRun(report) {
+			if slices.Contains(why, m) || bare && namesNothing(m) {
+				continue
 			}
+			why = append(why, m)
+			items = append(items, m)
 		}
 	}
 	return strings.Join(why, "; "), items
@@ -188,7 +192,7 @@ func splitNotRun(s string) []string {
 	var items []string
 	depth, start := 0, 0
 	add := func(end int) {
-		if item := strings.TrimSpace(s[start:end]); item != "" {
+		if item := plain(s[start:end]); item != "" {
 			items = append(items, item)
 		}
 	}
