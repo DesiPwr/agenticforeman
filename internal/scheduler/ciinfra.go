@@ -187,8 +187,6 @@ func (s *Scheduler) holdInfra(ctx context.Context, l *loop, key string, infra []
 	}
 	s.ciEvent(ctx, key, EventCIHeld, ciBody{PR: w.pr, Head: w.ci.head, Checks: checkNames(infra), Why: msgs, Rules: w.ci.rules})
 	s.save(ctx, store.Ticket{Key: key, State: StateHeld, Waits: waits, Branch: w.sb.Branch, PR: w.pr, Attempts: max(w.attempt, 1)})
-	s.comment(ctx, key, fmt.Sprintf("afm is holding this ticket: %s\n\nIt reran the failed jobs %d times on the same commit. "+
-		"Answer the decision to re-run them, or wait.", question, infraReruns))
 	s.log.Warn("CI keeps failing for infrastructure reasons; held", "ticket", key, "pr", w.pr, "reasons", infraReasons(infra, msgs))
 }
 
@@ -257,10 +255,6 @@ func (s *Scheduler) applyCIRerun(ctx context.Context, l *loop, d store.PersonDec
 			return
 		}
 		s.applyStep(ctx, a, key, StepRerun, detail)
-		a.changed[key] = append(a.changed[key], detail)
-	}
-	for _, key := range d.Tickets {
-		s.appliedComment(ctx, a, key)
 	}
 	if err := s.d.Decisions.MarkPersonDecisionApplied(ctx, d.ID); err != nil {
 		s.log.Warn("mark the decision applied", "decision", d.ID, "err", err)
@@ -332,8 +326,6 @@ func (s *Scheduler) applyInfraWait(ctx context.Context, l *loop, d store.PersonD
 		}
 		detail := "It stays held, its checks as they are, for a person to re-run or resume."
 		s.applyStep(ctx, a, key, StepKept, detail)
-		a.changed[key] = append(a.changed[key], detail)
-		s.appliedComment(ctx, a, key)
 	}
 	if err := s.d.Decisions.MarkPersonDecisionApplied(ctx, d.ID); err != nil {
 		s.log.Warn("mark the decision applied", "decision", d.ID, "err", err)

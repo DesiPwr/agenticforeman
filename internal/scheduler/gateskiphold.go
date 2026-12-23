@@ -164,9 +164,7 @@ func (s *Scheduler) holdOnGateSkip(ctx context.Context, st *stalled) bool {
 	b.Decision = why
 	s.stallEvent(ctx, key, EventStallHeld, b)
 	s.save(ctx, store.Ticket{Key: key, State: StateHeld, Waits: decision.Waits(d), Branch: st.sb.Branch, PR: st.pr, Attempts: st.attempt})
-	s.comment(ctx, key, fmt.Sprintf("afm is holding this ticket: %s. Answering %q builds it again, and its later review rounds "+
-		"skip items on the same checks, even worded differently; an item on another check holds it again.\n\nWork is kept: %s.", why, GateSkipOptionSkip, st.kept))
-	s.log.Warn("held on checks the review gate could not run", "ticket", key, "decision", d.ID)
+	s.log.Warn("held on checks the review gate could not run", "ticket", key, "decision", d.ID, "kept", st.kept)
 	return true
 }
 
@@ -181,7 +179,6 @@ func (s *Scheduler) applyGateSkip(ctx context.Context, d store.PersonDecision) {
 		if !skip {
 			detail := "It stays held until a person resumes it, the review gate not having run those checks."
 			s.applyStep(ctx, a, key, StepKept, detail)
-			a.changed[key] = append(a.changed[key], detail)
 			continue
 		}
 		note := fmt.Sprintf("The review gate could not run some checks, and %s. Its later rounds skip them; carry on with the ticket.", chosen(d))
@@ -193,10 +190,6 @@ func (s *Scheduler) applyGateSkip(ctx context.Context, d store.PersonDecision) {
 		}
 		detail := "Builds again; its later review rounds skip items on the checks the gate could not run, even worded differently, and hold on any other."
 		s.applyStep(ctx, a, key, StepResumed, detail)
-		a.changed[key] = append(a.changed[key], detail)
-	}
-	for _, key := range d.Hold {
-		s.appliedComment(ctx, a, key)
 	}
 	s.markApplied(ctx, d)
 }

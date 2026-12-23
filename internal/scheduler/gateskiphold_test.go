@@ -87,17 +87,30 @@ func TestAGateSkipAnswerAllowsTheItemInLaterRounds(t *testing.T) {
 		t.Errorf("the architect was asked about %d stalls, want none", len(a.stallsSeen()))
 	}
 
+	wantNoNotes(t, r, "DEV-1")
 	r.answerAndApply(t, d.ID)
 	waitForTicket(t, r, "DEV-1", StateDone, "")
 	if err := finish(t, done); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
+	wantNoNotes(t, r, "DEV-1")
 	r.gate.mu.Lock()
 	inputs := slices.Clone(r.gate.inputs)
 	r.gate.mu.Unlock()
 	want := []review.Allowance{{Decision: d.ID, Item: notRunSkip.Item, Entry: notRunSkip.Entry}}
 	if len(inputs) < 2 || len(inputs[0].Allowed) != 0 || !slices.Equal(inputs[len(inputs)-1].Allowed, want) {
 		t.Errorf("gate inputs' allowances = %v, want none in the first and %+v in the last", allowedOf(inputs), want)
+	}
+}
+
+// wantNoNotes checks nothing about how afm runs was said on the ticket:
+// only its pull request and its merge may be.
+func wantNoNotes(t *testing.T, r *rig, key string) {
+	t.Helper()
+	for _, c := range r.tracker.commentsOn(key) {
+		if !strings.HasPrefix(c, "Pull request opened: ") && !strings.HasPrefix(c, "Merged: ") {
+			t.Errorf("comment on %s: %q, want none", key, c)
+		}
 	}
 }
 
@@ -133,6 +146,7 @@ func TestAGateSkipAnswerToKeepItHeldKeepsItHeld(t *testing.T) {
 	if got := gateAllowances([]store.PersonDecision{d}); len(got) != 0 {
 		t.Errorf("allowances = %+v, want none", got)
 	}
+	wantNoNotes(t, r, "DEV-1")
 	cancel()
 	_ = finish(t, done)
 }

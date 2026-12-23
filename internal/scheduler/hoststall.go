@@ -79,8 +79,6 @@ func (s *Scheduler) retryHost(ctx context.Context, l *loop, st *stalled) {
 	b.Decision = fmt.Sprintf("it stalled on the build host, not its code (%s), so afm retries it on its own, retry %d of %d this plan",
 		st.host, n+1, maxHostRetries)
 	s.stallEvent(ctx, key, EventStallRetry, b)
-	s.comment(ctx, key, fmt.Sprintf("afm is retrying this ticket with a new builder: %s. This does not use its one retry.\n\n"+
-		"It starts from the kept work: %s.", b.Decision, st.kept))
 }
 
 // planEventCounter counts a ticket's events across its plan's runs;

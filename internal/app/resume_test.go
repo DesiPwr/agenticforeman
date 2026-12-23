@@ -85,8 +85,8 @@ func TestResumePutsAHeldTicketBackInTheQueueWithItsNote(t *testing.T) {
 	if len(q.moves) != 1 || q.moves[0] != "DEV-31 Todo" {
 		t.Errorf("tracker moves = %v, want DEV-31 to Todo", q.moves)
 	}
-	if len(q.comments) != 1 || !strings.Contains(q.comments[0], "the base is fixed") || !strings.Contains(q.comments[0], "ana") {
-		t.Errorf("tracker comments = %v, want ana's note", q.comments)
+	if len(q.comments) != 0 {
+		t.Errorf("tracker comments = %v, want none: the note is on the timeline", q.comments)
 	}
 	if tk, _ := f.st.GetTicket(ctx, f.run.ID, "DEV-31"); tk.State != scheduler.StateResumed || tk.PR != 10 {
 		t.Errorf("DEV-31 = %+v, want resumed with its pull request kept", tk)

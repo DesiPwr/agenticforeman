@@ -3,7 +3,6 @@ package scheduler
 import (
 	"context"
 	"encoding/json"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -110,12 +109,9 @@ func TestHoldingATicketInAFixRoundStopsTheRound(t *testing.T) {
 	if _, held, err := OperatorHold(ctx, r.store, r.runID, "DEV-1"); err != nil || !held {
 		t.Errorf("OperatorHold = %v (%v), want the round's checks held", held, err)
 	}
-	cs := r.tracker.commentsOn("DEV-1")
-	if slices.ContainsFunc(cs, func(c string) bool { return strings.Contains(c, "afm stopped before finishing") }) {
-		t.Errorf("the tracker was told the ticket was interrupted: %v", cs)
-	}
-	if len(cs) == 0 || !strings.Contains(cs[len(cs)-1], "wrong approach") {
-		t.Errorf("comments on DEV-1 = %q, want one saying who held it and why", cs)
+	wantNoNotes(t, r, "DEV-1")
+	if said := r.saidAll(t, "DEV-1"); !strings.Contains(said, "wrong approach") {
+		t.Errorf("DEV-1's timeline = %q, want who held it and why", said)
 	}
 	cancel()
 	_ = finish(t, done)

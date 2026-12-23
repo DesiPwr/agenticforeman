@@ -40,7 +40,7 @@ func TestAPinnedWorkerRoundThatLeavesTheBaseConflictingStallsAfterTheFixRounds(t
 	if n := w.buildsOf("DEV-1"); n != 3 {
 		t.Errorf("DEV-1 built %d times on ann-mbp; want 3, its build and 2 base rounds, then no more", n)
 	}
-	comments := strings.Join(r.tracker.commentsOn("DEV-1"), "\n")
+	comments := r.saidAll(t, "DEV-1")
 	for _, want := range []string{"internal/a.go", "README.md", "2 "} {
 		if !strings.Contains(comments, want) {
 			t.Errorf("comments %q do not name %q", comments, want)

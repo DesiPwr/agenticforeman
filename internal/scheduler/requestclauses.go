@@ -146,13 +146,12 @@ func (s *Scheduler) requestNote(ctx context.Context, d store.PersonDecision, r d
 
 // move is one ticket request's edits being made, and what is done so far.
 type move struct {
-	s     *Scheduler
-	w     tracker.CriteriaWriter
-	d     store.PersonDecision
-	r     decision.Request
-	named string
-	to    string
-	done  []string
+	s    *Scheduler
+	w    tracker.CriteriaWriter
+	d    store.PersonDecision
+	r    decision.Request
+	to   string
+	done []string
 }
 
 // apply makes one ticket's edit, each part recorded as a step of the
@@ -214,19 +213,21 @@ func (m *move) clauses(ctx context.Context, e ticketEdit) (string, error) {
 		return "", nil
 	}
 	var note strings.Builder
+	var changed []string
 	if len(e.clauses.Add) > 0 {
-		fmt.Fprintf(&note, " Its Requirements gained %s.", strings.Join(e.clauses.Add, ", "))
+		changed = append(changed, "gained "+strings.Join(e.clauses.Add, ", "))
 	}
 	if len(e.clauses.Remove) > 0 {
-		fmt.Fprintf(&note, " Its Requirements lost %s, which no criterion left on it carries.", strings.Join(e.clauses.Remove, ", "))
+		changed = append(changed, "lost "+strings.Join(e.clauses.Remove, ", "))
 	}
+	fmt.Fprintf(&note, " Its Requirements %s.", strings.Join(changed, " and "))
 	err := tracker.ErrUnsupported
 	if rw := m.s.requirementsWriter(); rw != nil {
 		err = rw.EditRequirements(ctx, e.key, e.clauses)
 	}
 	switch {
 	case errors.Is(err, tracker.ErrUnsupported):
-		note.WriteString("\n\nThe tracker cannot edit the Requirements section, so a person must make that change.")
+		note.WriteString(" Please make that change by hand, because afm cannot edit Requirements in this tracker.")
 	case err != nil:
 		return "", fmt.Errorf("editing %s's Requirements failed: %w", e.key, err)
 	}
@@ -266,17 +267,17 @@ func (m *move) commentFor(e ticketEdit, source bool) string {
 	r := m.r
 	switch {
 	case source && len(e.criteria.Add) > 0:
-		return fmt.Sprintf("afm moved part of the criterion %q off this ticket to %s, as its %s. It keeps %s.", r.Criterion, m.to, m.named, quoted(e.criteria.Add))
+		return fmt.Sprintf("afm moved part of the criterion %q off this ticket to %s, and it keeps %s.", r.Criterion, m.to, quoted(e.criteria.Add))
 	case source && len(e.criteria.Remove) > 0:
-		return fmt.Sprintf("afm moved the criterion %q off this ticket to %s, as its %s.", r.Criterion, m.to, m.named)
+		return fmt.Sprintf("afm moved the criterion %q off this ticket to %s.", r.Criterion, m.to)
 	case source:
-		return fmt.Sprintf("afm applied this ticket's %s.", m.named)
+		return "afm moved requirement clauses off this ticket."
 	case len(e.criteria.Add) == 1 && tracker.SameCriterion(e.criteria.Add[0], r.Criterion):
-		return fmt.Sprintf("afm moved the criterion %q here from %s, as %s's %s.", r.Criterion, r.Ticket, r.Ticket, m.named)
+		return fmt.Sprintf("afm moved the criterion %q here from %s.", r.Criterion, r.Ticket)
 	case len(e.criteria.Add) > 0:
-		return fmt.Sprintf("afm moved %s here from %s, part of its criterion %q, as %s's %s.", quoted(e.criteria.Add), r.Ticket, r.Criterion, r.Ticket, m.named)
+		return fmt.Sprintf("afm moved %s here from %s, part of its criterion %q.", quoted(e.criteria.Add), r.Ticket, r.Criterion)
 	}
-	return fmt.Sprintf("afm split this ticket off %s, as %s's %s.", r.Ticket, r.Ticket, m.named)
+	return fmt.Sprintf("afm split this ticket off %s.", r.Ticket)
 }
 
 // quoted is each text quoted, joined by "and".

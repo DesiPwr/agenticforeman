@@ -393,7 +393,7 @@ func body(t Ticket, w Work, criteria string) string {
 }
 
 // Poll checks each waiting pull request once. A merged one moves its ticket
-// to the done state with a comment naming the merge commit. A merged pull
+// to the done state with a comment naming the pull request. A merged pull
 // request is reported merged whatever the tracker does: a move
 // that failed is in Unmoved as well, for the caller to try again with
 // FinishMerge, and is not among the errors. One failure does not stop the
@@ -437,8 +437,7 @@ func (p *Publisher) FinishMerge(ctx context.Context, u Unmoved) error {
 		}
 		return fmt.Errorf("move merged %s: %w", u.Key, err)
 	}
-	msg := fmt.Sprintf("Merged: %s as %s", u.URL, u.Commit)
-	if err := p.tracker.Comment(ctx, u.Key, msg); err != nil {
+	if err := p.tracker.Comment(ctx, u.Key, "Merged: "+u.URL); err != nil {
 		return fmt.Errorf("comment on merged %s: %w", u.Key, err)
 	}
 	return nil

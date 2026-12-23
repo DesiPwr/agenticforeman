@@ -82,15 +82,16 @@ func TestTicketWaitingOnABlockerMergedOnGitHubStarts(t *testing.T) {
 	}
 }
 
-// checkMergedComment checks the blocker has one Merged: comment naming pr
-// and its commit when moved, and none when not.
+// checkMergedComment checks the blocker has one Merged: comment naming pr,
+// with no commit hash, when moved, and none when not.
 func checkMergedComment(t *testing.T, comments []string, pr BlockerPR, moved bool) {
 	t.Helper()
-	hasMerged := slices.ContainsFunc(comments, func(s string) bool {
-		return strings.HasPrefix(s, "Merged: ") && strings.Contains(s, pr.URL) && strings.Contains(s, pr.MergeCommit)
-	})
-	if hasMerged != moved || (moved && len(comments) != 1) {
-		t.Errorf("%s's comments = %q, want one Merged: comment naming the pull request and commit: %v", pr.Key, comments, moved)
+	var want []string
+	if moved {
+		want = []string{"Merged: " + pr.URL}
+	}
+	if !slices.Equal(comments, want) {
+		t.Errorf("%s's comments = %q, want %q", pr.Key, comments, want)
 	}
 }
 

@@ -426,6 +426,8 @@ var appliedSteps = map[string][2]string{
 	// The answer went to the builder still running.
 	scheduler.StepDelivered: {"resumed", "Answer to decision %d delivered to the running builder"},
 	scheduler.StepOrdered:   {"planned", "Ordered by a blocks link for decision %d"},
+	// Its blocks link could not be written; a person adds it.
+	scheduler.StepOrderFailed: {"held", "Blocks link not written for decision %d"},
 	// Held until another ticket merges; afm resumes it then.
 	scheduler.StepWaitsMerge: {"planned", "Held until another ticket merges for decision %d"},
 	// Its follow-up needs a repo the run does not hold.
@@ -433,6 +435,8 @@ var appliedSteps = map[string][2]string{
 	// A review finding the answer waived; later reviews do not raise it
 	// as must-fix.
 	scheduler.StepWaived: {"planned", "Review finding waived by a person for decision %d"},
+	// It asked to waive a finding, and none open was named.
+	scheduler.StepNotWaived: {"planned", "No review finding waived for decision %d"},
 }
 
 // appliedStep is one step of applying a person's decision, naming who

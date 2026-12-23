@@ -201,8 +201,6 @@ func (s *Scheduler) retryByMerging(ctx context.Context, l *loop, st *stalled) {
 	b, base := st.body(), s.lane(key).Base
 	b.Decision = fmt.Sprintf("the base branch %s kept moving during the update, so afm merges it again into the kept work", base)
 	s.stallEvent(ctx, key, EventStallRetry, b)
-	s.comment(ctx, key, fmt.Sprintf("afm is retrying this ticket by merging %s again into the kept work (%s), "+
-		"not with a new builder.", base, st.kept))
 }
 
 // holdAtOnce says why a stall is held without asking the architect, if it
@@ -307,7 +305,6 @@ func (s *Scheduler) stallRuled(ctx context.Context, l *loop, st *stalled, r rule
 		b := st.body()
 		b.Decision = ru.Reason
 		s.stallEvent(ctx, key, EventStallRetry, b)
-		s.comment(ctx, key, fmt.Sprintf("afm's architect is retrying this ticket with a new builder: %s\n\nIt starts from the kept work: %s.", ru.Reason, st.kept))
 	case ru.Decision == plan.StallSplit:
 		s.holdStall(ctx, st, EventStallSplit, "the architect split it, filing its parts as ticket requests: "+ru.Reason)
 	case ru.Decision == plan.StallElsewhere && ru.Repo != "":
@@ -317,8 +314,7 @@ func (s *Scheduler) stallRuled(ctx context.Context, l *loop, st *stalled, r rule
 	}
 }
 
-// holdStall holds a stalled ticket for a person, with why, and says so on
-// the ticket.
+// holdStall holds a stalled ticket for a person, with why.
 func (s *Scheduler) holdStall(ctx context.Context, st *stalled, kind, why string) {
 	ctx = context.WithoutCancel(ctx)
 	key := st.t.Key
@@ -326,8 +322,7 @@ func (s *Scheduler) holdStall(ctx context.Context, st *stalled, kind, why string
 	b.Decision = why
 	s.stallEvent(ctx, key, kind, b)
 	s.save(ctx, store.Ticket{Key: key, State: StateHeld, Branch: st.sb.Branch, PR: st.pr, Attempts: st.attempt})
-	s.comment(ctx, key, fmt.Sprintf("afm is holding this ticket for a person: %s\n\nWork is kept: %s.%s", why, st.kept, labelText(b.Label)))
-	s.log.Warn("stalled ticket held for a person", "ticket", key, "reason", why, "class", b.Label.Class)
+	s.log.Warn("stalled ticket held for a person", "ticket", key, "reason", why, "class", b.Label.Class, "kept", st.kept)
 }
 
 // launchRetries starts the new builders the architect asked for, while

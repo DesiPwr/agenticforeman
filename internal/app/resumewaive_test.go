@@ -27,7 +27,7 @@ func recordReview(t *testing.T, f *backendFixture, fs ...review.Finding) {
 
 // A resume note that waives an open finding by its file keeps the waiver
 // for every later review, and afm says which finding it waived, in its
-// reply, on the ticket and on its timeline.
+// reply and on its timeline.
 func TestAResumeNoteWaivesANamedOpenFinding(t *testing.T) {
 	t.Parallel()
 	f, q := resumeFixture(t)
@@ -47,8 +47,8 @@ func TestAResumeNoteWaivesANamedOpenFinding(t *testing.T) {
 	if err != nil || len(ws) != 1 || ws[0].File != ci.File || ws[0].By != "ana" || ws[0].Via != "resume" || ws[0].Note != note {
 		t.Fatalf("waivers = %+v, %v; want ana's waiver of the CI finding", ws, err)
 	}
-	if len(q.comments) != 1 || !strings.Contains(q.comments[0], "Waived") || !strings.Contains(q.comments[0], ci.File) {
-		t.Errorf("tracker comments = %v, want the waiver named", q.comments)
+	if len(q.comments) != 0 {
+		t.Errorf("tracker comments = %v, want none: the waiver is on the timeline", q.comments)
 	}
 	evs, err := f.st.ListSubjectEvents(ctx, f.run.ID, "DEV-31", EventResumeAsked)
 	if err != nil || len(evs) != 1 {

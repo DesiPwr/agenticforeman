@@ -165,7 +165,7 @@ func TestARebuildThatLeavesThePauseOpenStalls(t *testing.T) {
 	if got := r.ticket(t, "DEV-1").State; got != StateStalled {
 		t.Errorf("state = %q, want stalled: the builder never acknowledged v2", got)
 	}
-	if c := r.tracker.commentsOn("DEV-1"); len(c) == 0 || !strings.Contains(c[len(c)-1], "acknowledge") {
+	if c := r.saidAll(t, "DEV-1"); !strings.Contains(c, "acknowledge") {
 		t.Errorf("comments = %q, want the stall to say the pause was not acknowledged", c)
 	}
 	if got := r.changeState(t, "DEV-1"); got != "rebuild_stopped" {

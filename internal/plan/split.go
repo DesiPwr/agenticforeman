@@ -257,8 +257,7 @@ func splitComment(s Split) string {
 	for i, pt := range s.Parts {
 		parts[i] = fmt.Sprintf("%s (%s)", pt.Key, pt.Repo)
 	}
-	return fmt.Sprintf("Split by afm's architect at planning into %s, with the contract %s between them: %s\n\n"+
-		"This ticket is not built; its parts are.", joinAnd(parts), s.Contract.Ref(), s.Reason)
+	return fmt.Sprintf("This ticket was split into %s, which are built instead of it.", joinAnd(parts))
 }
 
 // partDescription is a part's ticket: its repo, where it came from, the

@@ -106,8 +106,8 @@ func assertMoved(t *testing.T, r *rig, ct *criteriaTracker) {
 	}
 	for _, key := range []string{"XY-4073", "XY-4080"} {
 		cs := r.tracker.commentsOn(key)
-		if !slices.ContainsFunc(cs, func(c string) bool { return strings.Contains(c, chargeback) && strings.Contains(c, "decision") }) {
-			t.Errorf("comments on %s = %q, want one naming the request", key, cs)
+		if !slices.ContainsFunc(cs, func(c string) bool { return strings.Contains(c, chargeback) }) {
+			t.Errorf("comments on %s = %q, want one saying the criterion moved", key, cs)
 		}
 	}
 	assertOnePrompt(t, r.resumes(), "applied", "A chargeback is recorded")

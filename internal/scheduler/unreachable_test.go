@@ -32,7 +32,7 @@ func TestAStallNamesTheBuilderToolThatWasUnreachable(t *testing.T) {
 		!strings.Contains(stalls[0].Reason, "ECONNREFUSED") || !strings.Contains(stalls[0].Reason, "the store has no query for it") {
 		t.Fatalf("stalls put to the architect = %+v, want the reason naming the unreachable tool", stalls)
 	}
-	if c := strings.Join(r.tracker.commentsOn("DEV-1"), "\n"); !strings.Contains(c, "mcp__pg__query was unreachable") {
+	if c := r.saidAll(t, "DEV-1"); !strings.Contains(c, "mcp__pg__query was unreachable") {
 		t.Errorf("comments = %q, want the stall naming the unreachable tool", c)
 	}
 	evs, err := r.store.ListSubjectEvents(context.Background(), r.runID, "DEV-1", EventStalled)

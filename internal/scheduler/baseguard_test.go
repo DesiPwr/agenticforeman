@@ -182,10 +182,10 @@ func TestStoppingMidUpdateInterruptsTheTicket(t *testing.T) {
 	if tk.State != StateInterrupted || tk.PR != pr {
 		t.Errorf("ticket = %s with PR %d, want interrupted with its PR %d kept", tk.State, tk.PR, pr)
 	}
-	comments := r.tracker.commentsOn("DEV-1")
-	if len(comments) != 1 || !strings.Contains(comments[0], "stopped") || !strings.Contains(comments[0], "refs/afm/recovery/DEV-1/1") {
-		t.Errorf("comments = %q, want one saying afm stopped and where the work is", comments)
+	if got := r.sandboxes.failedKeys(); !slices.Equal(got, []string{"DEV-1"}) {
+		t.Errorf("recovery refs for %v, want the work kept for DEV-1", got)
 	}
+	wantNoNotes(t, r, "DEV-1")
 }
 
 func TestBaseUpdateStallsOnAMovedBranchOrARebase(t *testing.T) {

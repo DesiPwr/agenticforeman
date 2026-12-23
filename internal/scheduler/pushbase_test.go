@@ -149,7 +149,7 @@ func TestAStallReasonHasNoColourCodes(t *testing.T) {
 	if err := finish(t, runAsync(context.Background(), s)); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	comments := strings.Join(r.tracker.commentsOn("DEV-1"), "\n")
+	comments := r.saidAll(t, "DEV-1")
 	if strings.Contains(comments, "\x1b") || !strings.Contains(comments, "hook said: ERROR lint failed") {
 		t.Errorf("comments = %q, want the stall reason with no colour codes", comments)
 	}
@@ -163,7 +163,7 @@ func TestAPushRefusedAgainAfterTheMergeStalls(t *testing.T) {
 	if tk := r.ticket(t, "DEV-1"); tk.State != StateStalled {
 		t.Fatalf("DEV-1 = %s, want stalled", tk.State)
 	}
-	comments := strings.Join(r.tracker.commentsOn("DEV-1"), "\n")
+	comments := r.saidAll(t, "DEV-1")
 	if !strings.Contains(comments, "does not merge cleanly into origin/staging") {
 		t.Errorf("comments = %s, want the stall to say the hook's reason", comments)
 	}

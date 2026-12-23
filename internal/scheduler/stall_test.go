@@ -227,9 +227,9 @@ func assertHeld(t *testing.T, r *rig, want ...string) {
 
 func assertHeldComment(t *testing.T, r *rig, want string) {
 	t.Helper()
-	comments := r.tracker.commentsOn("DEV-1")
-	if len(comments) == 0 || !strings.Contains(comments[len(comments)-1], "holding this ticket for a person") ||
-		!strings.Contains(comments[len(comments)-1], want) {
-		t.Errorf("comments = %q, want the last to hold it for a person naming %q", comments, want)
+	said := r.said(t, "DEV-1")
+	if len(said) == 0 || !strings.Contains(said[len(said)-1], want) {
+		t.Errorf("timeline = %q, want the last to hold it for a person naming %q", said, want)
 	}
+	wantNoNotes(t, r, "DEV-1")
 }

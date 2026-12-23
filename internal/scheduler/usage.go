@@ -1,7 +1,6 @@
 package scheduler
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -24,8 +23,8 @@ type movedTurn struct {
 // collectMoved finishes r, the result of a turn moved for plan usage: the
 // pull request waits again with the turn's CI rounds counted, and a review
 // fix round's reviewers are answered and asked to review again. A turn that
-// did not end with a pull request leaves them be. machine is where it ran.
-func (s *Scheduler) collectMoved(ctx context.Context, l *loop, r *result, machine string) {
+// did not end with a pull request leaves them be.
+func (s *Scheduler) collectMoved(ctx context.Context, l *loop, r *result) {
 	m := l.moved[r.key]
 	delete(l.moved, r.key)
 	if m == nil || r.pr == nil {
@@ -37,12 +36,6 @@ func (s *Scheduler) collectMoved(ctx context.Context, l *loop, r *result, machin
 	}
 	cr := *m.changes
 	s.replyOnReview(ctx, r.key, r.pr.Number, changesReply(cr, "", m.round, s.changeRounds()), reviewers(cr))
-	body := fmt.Sprintf("%s asked for changes on pull request %s. The builder on %s made them (round %d of %d), "+
-		"as the conductor was over the plan usage limit, and afm asked for a re-review.",
-		strings.Join(reviewers(cr), ", "), cmp.Or(r.pr.URL, fmt.Sprintf("#%d", r.pr.Number)), machine, m.round, s.changeRounds())
-	if err := s.d.Tracker.Comment(context.WithoutCancel(ctx), r.key, body); err != nil {
-		s.log.Warn("comment", "ticket", r.key, "err", err)
-	}
 }
 
 // WaitPlanUsage begins why a ticket, or a ticket's next turn, waits because

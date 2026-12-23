@@ -2,7 +2,6 @@ package scheduler
 
 import (
 	"context"
-	"fmt"
 	"slices"
 
 	"github.com/DesiPwr/agenticforeman/internal/plan"
@@ -27,8 +26,6 @@ func (s *Scheduler) applyHold(ctx context.Context, l *loop, a *applying, out pla
 		return
 	}
 	if a.d.RunID != s.cfg.RunID {
-		a.changed[key] = append(a.changed[key], fmt.Sprintf("The answer parks it, but decision %d was filed in run %d: a park does not follow it into run %d, "+
-			"whose plan and tracker links decide its waits.", a.d.ID, a.d.RunID, s.cfg.RunID))
 		s.resumeHeld(ctx, l, a, key, out.Reason)
 		return
 	}

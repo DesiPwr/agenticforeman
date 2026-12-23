@@ -112,8 +112,8 @@ func GateWaivers(ws []store.ReviewWaiver) []review.Waiver {
 }
 
 // waiveByDecision keeps the waivers a decision's answer names for each of
-// its tickets, before the tickets resume, and says so on the ticket and to
-// its builder, which must keep the change rather than undo it.
+// its tickets, before the tickets resume, and says so to its builder, which
+// must keep the change rather than undo it.
 func (s *Scheduler) waiveByDecision(ctx context.Context, a *applying) {
 	st, ok := s.d.Store.(WaiverStore)
 	if !ok {
@@ -134,8 +134,8 @@ func (s *Scheduler) waiveByDecision(ctx context.Context, a *applying) {
 			continue
 		}
 		say := w.Say()
-		a.changed[key] = append(a.changed[key], say)
 		if len(w.Findings) == 0 {
+			s.applyStep(ctx, a, key, StepNotWaived, say)
 			continue
 		}
 		s.applyStep(ctx, a, key, StepWaived, say)

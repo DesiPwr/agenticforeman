@@ -123,9 +123,9 @@ func TestTurnEndedWaitingPastTheAnswerTimeIsHeldWaitingOnTheRequest(t *testing.T
 	if got := r.ticket(t, "DEV-1").State; got != StateStalled {
 		t.Errorf("DEV-1 = %q, want stalled for a person", got)
 	}
-	cs := r.tracker.commentsOn("DEV-1")
+	cs := r.said(t, "DEV-1")
 	want := fmt.Sprintf("waiting on request %d", r.claimID(t, "DEV-1"))
-	if len(cs) != 1 || !strings.Contains(cs[0], want) || strings.Contains(cs[0], "afm-report") {
+	if len(cs) == 0 || !strings.Contains(cs[len(cs)-1], want) || strings.Contains(cs[len(cs)-1], "afm-report") {
 		t.Errorf("comments = %q, want one naming %q and not a missing report", cs, want)
 	}
 	if n := len(r.builder.resumes); n != 0 {
@@ -150,8 +150,8 @@ func TestTurnEndedWithNoReportAndNoRequestIsHeldAsBefore(t *testing.T) {
 	if r.awaiting(t, "DEV-1") {
 		t.Error("DEV-1 recorded as waiting on an answer, with no request open")
 	}
-	cs := r.tracker.commentsOn("DEV-1")
-	if len(cs) != 1 || !strings.Contains(cs[0], "no afm-report block") {
+	cs := r.said(t, "DEV-1")
+	if len(cs) == 0 || !strings.Contains(cs[len(cs)-1], "no afm-report block") {
 		t.Errorf("comments = %q, want one naming the missing report", cs)
 	}
 	if len(r.builder.resumes) != 1 || !strings.Contains(r.builder.resumes[0].Prompt, "afm-report") {

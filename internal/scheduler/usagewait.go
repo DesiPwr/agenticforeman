@@ -60,14 +60,11 @@ func UsageWaitFigure(waits string) (string, bool) {
 }
 
 // pauseForUsage is stall's record of a turn refused for plan usage: the
-// ticket waits on usage, not stalled, and the owner is told it goes on by
-// itself.
+// ticket waits on usage, not stalled, and goes on by itself.
 func (j *job) pauseForUsage(ctx context.Context, cause error, kept string) {
 	why := usageWaits(cause)
 	j.s.save(ctx, store.Ticket{Key: j.t.Key, State: StateQueued, Waits: why, Branch: j.sb.Branch, PR: j.pr, Attempts: j.attempts()})
-	j.comment(ctx, fmt.Sprintf("afm paused this ticket: %v. It %s.\n\nWork is kept: %s.",
-		cause, strings.TrimPrefix(why, "waits "), kept))
-	j.s.log.Info("waits on plan usage", "ticket", j.t.Key, "err", cause)
+	j.s.log.Info("waits on plan usage", "ticket", j.t.Key, "err", cause, "kept", kept)
 }
 
 // waitOnUsage queues a ticket refused for plan usage to go on once the
@@ -191,7 +188,5 @@ func (j *job) finishMerge(ctx context.Context) (github.PR, error) {
 	if err := j.followBase(ctx, 1); err != nil {
 		return github.PR{}, err
 	}
-	return j.pushMerge(ctx, fmt.Sprintf("The base branch moved and pull request %%s no longer merged cleanly. "+
-		"afm merged %s into it with a merge commit; its review waited on plan usage and passed once usage fell, "+
-		"and CI runs on the new commit. Approve and merge it once CI is green.", lane.Base))
+	return j.pushMerge(ctx)
 }

@@ -2,7 +2,6 @@ package scheduler
 
 import (
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -94,20 +93,6 @@ func ClassifyStall(kind, reason string) StallLabel {
 		return StallLabel{StallCode, "failing checks", "fix the failing tests or checks the stall names", ownerBuilder}
 	}
 	return StallLabel{StallCode, "the criteria or tests", "fix what the builder reported, or clarify the criteria", ownerBuilder}
-}
-
-// labelText is the sentence a held ticket's comment ends with: what kind
-// of stall it is, what to fix and who owns it, and for a setup stall that
-// afm retries it once fixed.
-func labelText(l StallLabel) string {
-	switch l.Class {
-	case StallSetup:
-		return fmt.Sprintf("\n\nThis is a setup stall (%s), not the code: %s; %s owns it. afm builds it again once the operator "+
-			"marks it fixed, or by itself when it was CI staying red and those checks pass again.", l.Cause, l.Fix, l.Owner)
-	case StallCode:
-		return fmt.Sprintf("\n\nThis is a code stall (%s): %s; %s owns it.", l.Cause, l.Fix, l.Owner)
-	}
-	return ""
 }
 
 // HoldEventKinds are the events HeldOnRedCISetup reads: each stall event,

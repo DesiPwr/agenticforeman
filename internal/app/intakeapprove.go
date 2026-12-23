@@ -176,8 +176,11 @@ func (b *backend) stageOf(ctx context.Context, tk tracker.Ticket) (stage, *done,
 
 // comment is what the ticket is told about the change.
 func (a approval) comment() string {
-	return fmt.Sprintf("A requirement this ticket carries changed in %s v%s (from v%s); %s approved the change.\n\n%s",
-		a.d.Name, a.d.Version, a.d.DeltaFrom, cmpBy(a.by), clauseChange(a.p))
+	did := "changed"
+	if a.p.Kind == intake.ProposeRemove {
+		did = "removed"
+	}
+	return fmt.Sprintf("%s v%s %s a requirement this ticket carries, and %s approved that.", a.d.Name, a.d.Version, did, cmpBy(a.by))
 }
 
 func cmpBy(by string) string {
@@ -191,9 +194,8 @@ func cmpBy(by string) string {
 // wording, and its clause id, reads them back, and comments the change. It
 // starts from the description as the tracker has it, so the rest of the
 // ticket, which a person may have edited there, is kept unless the change
-// itself rewrites it (a clause id it names); the answer and the comment
-// say which. A tracker that cannot rewrite, or a read-back that misses
-// them, is left for a person with the new criteria in the comment.
+// itself rewrites it (a clause id it names); the answer says which. A tracker that cannot rewrite, or a read-back that misses
+// them, is left for a person, whom the comment asks to make the change.
 func (a approval) rewrite(ctx context.Context) api.ProposalTracker {
 	out := api.ProposalTracker{Action: api.TrackerUpdated, Description: api.DescriptionKept}
 	key := a.tk.Key
@@ -208,21 +210,15 @@ func (a approval) rewrite(ctx context.Context) api.ProposalTracker {
 		out.Problem = fmt.Sprintf("the tracker cannot rewrite %s's criteria; the comment has them for a person to write", key)
 	}
 	body := a.comment()
-	if out.Problem == "" {
-		body += "\n\n" + descriptionNote(out.Description, a.p)
-	}
-	if out.Problem != "" {
-		body += "\n\nIts criteria should now read:\n\n" + criteria
+	switch {
+	case out.Problem != "":
+		body += fmt.Sprintf(" Please put %q in its acceptance criteria in place of %q.", oneLine(a.p.NewText), oneLine(a.p.OldText))
+	case out.Description == api.DescriptionRewritten:
+		body += fmt.Sprintf(" Its acceptance criteria were updated to match. Its description now names %s instead of %s.", a.p.NewClause, a.p.OldClause)
+	default:
+		body += " Its acceptance criteria were updated to match."
 	}
 	return a.post(ctx, body, out)
-}
-
-// descriptionNote says what a rewrite did to the rest of the description.
-func descriptionNote(what string, p store.IntakeProposal) string {
-	if what == api.DescriptionRewritten {
-		return fmt.Sprintf("The change also rewrote its description, where it named %s; it now names %s.", p.OldClause, p.NewClause)
-	}
-	return "Its description was kept as it is in the tracker; only its criteria and requirements changed."
 }
 
 // write sets the description and reads it back, returning what a person
@@ -264,7 +260,7 @@ func (a approval) followUp(ctx context.Context, st stage) api.ProposalTracker {
 	case st != inProgress:
 		return out
 	}
-	return a.post(ctx, a.comment()+fmt.Sprintf("\n\nIts work is under way, so afm did not edit it: %s carries the change.", made.key), out)
+	return a.post(ctx, a.comment()+fmt.Sprintf(" Its work is under way, so afm did not edit it: %s carries the change.", made.key), out)
 }
 
 // takenByAnother says whether a ticket not started carries the changed
@@ -304,7 +300,7 @@ func (a approval) followUpDraft(st stage) store.IntakeDraft {
 // dropping the criterion that carried it. Nothing is deleted.
 func (a approval) removal(ctx context.Context) api.ProposalTracker {
 	out := api.ProposalTracker{Action: api.TrackerCommented, Drop: carrying(tracker.CriteriaItems(a.tk.Description), oneLine(a.p.OldText))}
-	body := a.comment() + fmt.Sprintf("\n\nafm proposes dropping the criterion that carried it: %q. Nothing was deleted; a person edits the criteria.", out.Drop)
+	body := a.comment() + fmt.Sprintf(" Please drop the criterion %q, because afm has not edited the ticket.", out.Drop)
 	return a.post(ctx, body, out)
 }
 

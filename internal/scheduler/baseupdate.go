@@ -291,9 +291,8 @@ func (s *Scheduler) mayFix(ctx context.Context, l *loop, key string) bool {
 }
 
 // updateBase merges the base into a waiting pull request's branch, has
-// its builder resolve any conflicts, reviews and pushes it again, and
-// tells the owner. Anything that goes wrong stalls the ticket with its
-// worktree kept; its pull request stays open for a person. Stopping afm
+// its builder resolve any conflicts, reviews and pushes it again. Anything
+// that goes wrong stalls the ticket with its worktree kept; its pull request stays open for a person. Stopping afm
 // interrupts it instead.
 func (s *Scheduler) updateBase(ctx context.Context, w waitingPR, head string, conflicts []string) result {
 	prompt := func() string { return baseRoundPrompt(s.lane(w.t.Key).Base, conflicts) }
@@ -361,9 +360,7 @@ func (j *job) mergeBase(ctx context.Context, conflicts []string) (github.PR, err
 	if err := j.followBase(ctx, 1); err != nil {
 		return github.PR{}, err
 	}
-	return j.pushMerge(ctx, fmt.Sprintf("The base branch moved and pull request %%s no longer merged cleanly (conflicts in %s). "+
-		"afm merged %s into it with a merge commit, the review gate passed again, and CI runs on the new commit. "+
-		"Approve and merge it once CI is green.", list(conflicts), lane.Base))
+	return j.pushMerge(ctx)
 }
 
 // followAgain is a retry's base update: the kept worktree holds a merge
@@ -376,19 +373,16 @@ func (j *job) followAgain(ctx context.Context) (github.PR, error) {
 	if err := j.followBase(ctx, 0); err != nil {
 		return github.PR{}, err
 	}
-	return j.pushMerge(ctx, fmt.Sprintf("The base branch %s kept moving while afm merged it into pull request %%s. "+
-		"afm merged it again with a merge commit, the checks passed again, and CI runs on the new commit. "+
-		"Approve and merge it once CI is green.", base))
+	return j.pushMerge(ctx)
 }
 
-// pushMerge pushes the merged branch and tells the owner, with the pull
-// request's URL put into note.
-func (j *job) pushMerge(ctx context.Context, note string) (github.PR, error) {
+// pushMerge pushes the merged branch. The pull request is already open, so
+// the ticket is not told.
+func (j *job) pushMerge(ctx context.Context) (github.PR, error) {
 	pr, err := j.publish(ctx, "")
 	if err != nil {
 		return github.PR{}, err
 	}
-	j.comment(ctx, fmt.Sprintf(note, pr.URL))
 	j.s.log.Info("base merged into pull request", "ticket", j.t.Key, "pr", pr.Number)
 	return pr, nil
 }

@@ -93,8 +93,9 @@ func TestHoldingABuildingTicketStopsItsBuilder(t *testing.T) {
 	if tk := r.ticket(t, "DEV-1"); tk.State != StateHeld {
 		t.Errorf("DEV-1 = %q, want still held", tk.State)
 	}
-	if cs := r.tracker.commentsOn("DEV-1"); len(cs) == 0 || !strings.Contains(cs[len(cs)-1], "wrong approach") {
-		t.Errorf("comments on DEV-1 = %q, want one saying who held it and why", cs)
+	wantNoNotes(t, r, "DEV-1")
+	if said := r.saidAll(t, "DEV-1"); !strings.Contains(said, "wrong approach") {
+		t.Errorf("DEV-1's timeline = %q, want who held it and why", said)
 	}
 }
 
