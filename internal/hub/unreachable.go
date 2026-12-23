@@ -53,10 +53,10 @@ var unreachableSigns = []string{
 }
 
 // errorOpening is how a response that is itself an error begins, in lower
-// case, besides opening with one of unreachableSigns. A successful call's
-// data may quote a connection error anywhere else.
-var errorOpening = regexp.MustCompile(`^(?:[\w.]*error(?::| [a-z])|fatal:|psql:|failed |mcp error |mcp server |` +
-	`connect e[a-z]+|connection to |dial |read tcp |write tcp |request to )`)
+// case, besides opening with one of unreachableSigns. A listing's heading,
+// such as "failed jobs" or "error logs", is not one.
+var errorOpening = regexp.MustCompile(`^(?:[\w.]*error(?::| [a-z]+ing\b)|(?:[\w.-]+ ){0,2}connection (?:error|failed|failure):|` +
+	`fatal:|psql:|failed to |mcp error |mcp server |connect e[a-z]+|connection to |dial |read tcp |write tcp |request to )`)
 
 // maxResponseScan caps how much of a call that did not fail is read for a
 // connection error: a server reporting one says little else.
@@ -84,7 +84,8 @@ func (s *Server) toolUnreachable(in HookInput) (string, bool) {
 
 // errorResponse is the text of a response that is itself an error, empty
 // for one that returned data. An error has the MCP error flag, is an
-// object holding only an error, or is text that opens as an error does.
+// object holding only an error, or is text that opens as an error does, of
+// which only the first line counts: the lines below may be data.
 func errorResponse(raw json.RawMessage) string {
 	var result struct {
 		IsError bool            `json:"isError"`
@@ -102,10 +103,11 @@ func errorResponse(raw json.RawMessage) string {
 		}
 		return ""
 	}
-	lower := strings.ToLower(trimmed)
+	first := firstLine(trimmed)
+	lower := strings.ToLower(first)
 	opens := func(sign string) bool { return strings.HasPrefix(lower, sign) }
 	if errorOpening.MatchString(lower) || slices.ContainsFunc(unreachableSigns, opens) {
-		return text
+		return first
 	}
 	return ""
 }
