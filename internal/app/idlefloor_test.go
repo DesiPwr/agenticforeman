@@ -2,11 +2,14 @@ package app
 
 import (
 	"context"
+	"log/slog"
 	"runtime"
 	"testing"
 
+	"github.com/DesiPwr/agenticforeman/internal/api"
 	"github.com/DesiPwr/agenticforeman/internal/capacity"
 	"github.com/DesiPwr/agenticforeman/internal/cli"
+	"github.com/DesiPwr/agenticforeman/internal/pack"
 	"github.com/DesiPwr/agenticforeman/internal/store"
 )
 
@@ -41,6 +44,63 @@ func TestCapacityGateDefaultIdleFloor(t *testing.T) {
 			g.Machine = fixedMachine{tt.m}
 			if v := g.Check(context.Background(), 0, 0); v.Check != tt.want {
 				t.Fatalf("check = %q (%s), want %q", v.Check, v.Reason, tt.want)
+			}
+		})
+	}
+}
+
+// The live tuner sets the gate's floor again at each tick, so it must hold
+// to the same default as the gate started with, and take a floor turned off
+// while the run builds.
+func TestProjectTunerHoldsTheDefaultIdleFloor(t *testing.T) {
+	t.Parallel()
+	byDefault := 0.0
+	if runtime.GOOS == "darwin" {
+		byDefault = 25
+	}
+	tests := []struct {
+		name string
+		o    api.RunOptions
+		want float64
+	}{
+		{"neither floor nor load cap", api.RunOptions{GitHubRepo: "o/r", Repo: "/r"}, byDefault},
+		{"floor turned off", api.RunOptions{GitHubRepo: "o/r", Repo: "/r", CPUIdleFloorOff: true}, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newBackendFixture(t)
+			withPacks(f)
+			ctx := context.Background()
+			if _, err := f.b.CreateProject(ctx, checked(t, api.Project{Name: "afm", Options: tt.o})); err != nil {
+				t.Fatal(err)
+			}
+			p, err := f.b.Project(ctx, "afm")
+			if err != nil {
+				t.Fatal(err)
+			}
+			started := cli.RunOptions{ProjectName: "afm"}.WithProject(p, map[string]bool{"ProjectName": true})
+			live := &fakeLive{cpuIdleFloor: -1} // so a tick that sets nothing shows
+			tune, err := projectTuner(ctx, f.st, started, pack.Default(), live, slog.New(slog.DiscardHandler))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tune(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if live.cpuIdleFloor != tt.want {
+				t.Fatalf("floor after a tick = %v, want %v", live.cpuIdleFloor, tt.want)
+			}
+			s := p.Options.Settings()
+			s.CPUIdleFloorOff = true
+			if _, err := f.b.SetProjectSettings(ctx, "afm", s, "ann", p.Version); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tune(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if live.cpuIdleFloor != 0 {
+				t.Fatalf("floor after it was turned off = %v, want 0", live.cpuIdleFloor)
 			}
 		})
 	}
