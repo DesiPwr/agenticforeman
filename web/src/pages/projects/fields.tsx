@@ -24,6 +24,8 @@ export const labels: Record<string, string> = {
   poll: "Poll interval",
   usage_max: "Plan usage limit",
   weekly_cap: "Weekly usage cap",
+  cpu_idle_floor: "CPU idle floor",
+  cpu_idle_floor_off: "CPU idle floor off",
 };
 
 export const labelOf = (field: string) => labels[field] ?? field;

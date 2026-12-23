@@ -49,10 +49,21 @@ export interface Capacity {
     load: number;
     load_cap: number;
     memory_floor_mb: number;
+    cpu_idle: number; // -1 when it cannot be read
+    cpu_idle_floor: number; // 0 for none
+    cpu_idle_floor_default: boolean;
     room: boolean;
     why?: string;
   };
-  projects: { name: string; builders: number; qa: number; reviewers: number; max_agents: number }[];
+  projects: {
+    name: string;
+    builders: number;
+    qa: number;
+    reviewers: number;
+    max_agents: number;
+    cpu_idle_floor: number;
+    cpu_idle_floor_default: boolean;
+  }[];
   servers: { name: string; this?: boolean; state: "up" | "down"; version?: string; detail?: string }[];
 }
 

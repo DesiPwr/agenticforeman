@@ -55,5 +55,6 @@ func tookSettings(o cli.RunOptions, now api.Settings) api.Settings {
 	}
 	was := now
 	was.MaxSandbox, was.MaxAgents, was.LoadCap, was.MemoryFloorMB, was.CPUIdleFloor = o.MaxSandbox, o.MaxAgents, o.LoadCap, o.MemoryFloorMB, o.CPUIdleFloor
+	was.CPUIdleFloorOff = o.CPUIdleFloorOff
 	return was
 }

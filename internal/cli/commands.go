@@ -168,6 +168,16 @@ func runFlags(name string, args []string, stderr io.Writer, zero bool) (RunOptio
 		fmt.Fprintf(stderr, "%s: %v\n", name, err)
 		return RunOptions{}, nil, errUsage
 	}
+	// A floor given as 0 turns it off, which leaving it out does not.
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name != "cpu-idle-floor" {
+			return
+		}
+		o.CPUIdleFloorOff = o.CPUIdleFloor == 0
+		if zero {
+			o.Given = append(o.Given, "CPUIdleFloorOff")
+		}
+	})
 	if zero {
 		// Each flag given is sent even at its zero value, so it holds over
 		// the project's.
@@ -176,7 +186,8 @@ func runFlags(name string, args []string, stderr io.Writer, zero bool) (RunOptio
 	return o, fs.Args(), nil
 }
 
-const cpuIdleFloorUsage = "percent of CPU idle under which no new ticket starts, in place of --load-cap (0: off)"
+const cpuIdleFloorUsage = "percent of CPU idle under which no new ticket starts, in place of --load-cap " +
+	"(0: off; not given: 25 on macOS without a --load-cap, else off)"
 
 // runFlagField is the RunOptions field a run flag sets.
 func runFlagField(name string) string {

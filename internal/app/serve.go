@@ -467,6 +467,9 @@ type backend struct {
 	// resumed.
 	resuming sync.Mutex
 
+	// cpu measures CPU idle for the Setup screen, since it was last read.
+	cpu capacity.CPUMeter
+
 	mu       sync.Mutex
 	active   map[int64]context.CancelFunc
 	stopped  map[int64]bool   // active runs a person stopped, which the server does not continue
