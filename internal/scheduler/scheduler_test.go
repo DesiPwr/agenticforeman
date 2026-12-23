@@ -507,8 +507,8 @@ func TestStalls(t *testing.T) {
 	}
 }
 
-// assertStalled checks DEV-1 stalled with a recovery ref and a comment naming
-// reason, after resumes builder resumes, and got no PR unless publishing was
+// assertStalled checks DEV-1 stalled with a recovery ref, its timeline naming
+// reason and the ticket not told, after resumes builder resumes, and got no PR unless publishing was
 // the step that failed.
 func assertStalled(t *testing.T, r *rig, reason string, resumes int, publishFailed bool) {
 	t.Helper()
@@ -518,10 +518,10 @@ func assertStalled(t *testing.T, r *rig, reason string, resumes int, publishFail
 	if !slices.Equal(r.sandboxes.failedKeys(), []string{"DEV-1"}) {
 		t.Errorf("recovery refs for %v, want DEV-1", r.sandboxes.failedKeys())
 	}
-	comments := r.tracker.commentsOn("DEV-1")
-	if len(comments) != 1 || !strings.Contains(comments[0], reason) || !strings.Contains(comments[0], "refs/afm/recovery/DEV-1/1") {
-		t.Errorf("comments = %q, want one naming %q and the recovery ref", comments, reason)
+	if said := r.saidAll(t, "DEV-1"); !strings.Contains(said, reason) || !strings.Contains(said, "refs/afm/recovery/DEV-1/1") {
+		t.Errorf("timeline = %q, want it naming %q and the recovery ref", said, reason)
 	}
+	wantNoNotes(t, r, "DEV-1")
 	if _, ok := r.shipper.prOf("DEV-1"); ok && !publishFailed {
 		t.Error("a stalled ticket got a PR")
 	}

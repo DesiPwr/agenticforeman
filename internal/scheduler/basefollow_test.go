@@ -132,10 +132,10 @@ func TestBaseThatKeepsMovingStallsAndIsRetriedByMergingIt(t *testing.T) {
 	if starts, _ := r.builderTurns(); starts != 1 {
 		t.Errorf("builder started %d times, want no new builder for the retry", starts)
 	}
-	comments := r.tracker.commentsOn("DEV-1")
-	if len(comments) < 2 || !strings.Contains(comments[0], ErrBaseMoving.Error()) {
-		t.Fatalf("comments = %q, want the stall naming the moving base, then the retry", comments)
+	if said := r.saidAll(t, "DEV-1"); !strings.Contains(said, ErrBaseMoving.Error()) {
+		t.Fatalf("timeline = %q, want the stall naming the moving base", said)
 	}
+	wantNoNotes(t, r, "DEV-1")
 	if st, why := r.stallState(t); st != StallRetried || !strings.Contains(why, "merges it again") {
 		t.Errorf("stall = %q (%q), want retried by merging the base", st, why)
 	}

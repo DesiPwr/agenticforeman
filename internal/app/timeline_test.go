@@ -127,6 +127,25 @@ func TestBackendTicketTimelineShowsACIHoldForInfrastructure(t *testing.T) {
 	}
 }
 
+// A CI hold for another reason says that reason, not infrastructure.
+func TestBackendTicketTimelineShowsWhyCIHeld(t *testing.T) {
+	t.Parallel()
+	f := newBackendFixture(t)
+	ctx := context.Background()
+	e := store.Event{RunID: f.run.ID, Kind: scheduler.EventCIHeld, Subject: "DEV-28",
+		Body: `{"head":"h1","checks":["e2e"],"reason":"no command runs the check e2e"}`}
+	if _, err := f.st.AppendEvent(ctx, e); err != nil {
+		t.Fatal(err)
+	}
+	steps, err := f.b.TicketTimeline(ctx, api.Latest, "DEV-28")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if held := stepOf(steps, "held"); held.Title != "CI held" || held.Detail != "no command runs the check e2e" {
+		t.Errorf("held step = %+v, want its reason", held)
+	}
+}
+
 // A blocker found merged on GitHub, its tracker not done, shows on the
 // waiting ticket's timeline.
 func TestBackendTicketTimelineSaysABlockerWasFoundMergedOnGitHub(t *testing.T) {

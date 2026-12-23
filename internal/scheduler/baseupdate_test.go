@@ -322,10 +322,7 @@ func TestConflictingPRGetsTheBaseMergedIn(t *testing.T) {
 	if got := r.sandboxes.readied(); !slices.Equal(got, []string{"DEV-1", "DEV-1"}) {
 		t.Errorf("torn down %v, want DEV-1 twice", got)
 	}
-	comments := r.tracker.commentsOn("DEV-1")
-	if len(comments) != 1 || !strings.Contains(comments[0], "origin/main") || !strings.Contains(comments[0], "internal/a.go") {
-		t.Errorf("comments = %q, want one telling the owner the base was merged in", comments)
-	}
+	wantNoNotes(t, r, "DEV-1")
 
 	r.personMerges(t, "DEV-1")
 	if err := finish(t, done); err != nil {
@@ -386,22 +383,20 @@ func TestUnresolvedConflictsStallWithTheFilesListed(t *testing.T) {
 	}
 }
 
-// assertStalledNaming checks DEV-1 stalled with its worktree kept and one
-// comment naming each of want and the recovery ref.
+// assertStalledNaming checks DEV-1 stalled with its worktree kept, its
+// timeline naming each of want and the recovery ref, and the ticket not told.
 func assertStalledNaming(t *testing.T, r *rig, want []string) {
 	t.Helper()
 	if got := r.ticket(t, "DEV-1").State; got != StateStalled {
 		t.Errorf("state = %q, want stalled", got)
 	}
-	comments := r.tracker.commentsOn("DEV-1")
-	if len(comments) != 1 {
-		t.Fatalf("comments = %q, want one stall", comments)
-	}
+	said := r.saidAll(t, "DEV-1")
 	for _, w := range append(want, "refs/afm/recovery/DEV-1/1") {
-		if !strings.Contains(comments[0], w) {
-			t.Errorf("stall comment %q does not name %q", comments[0], w)
+		if !strings.Contains(said, w) {
+			t.Errorf("timeline %q does not name %q", said, w)
 		}
 	}
+	wantNoNotes(t, r, "DEV-1")
 	if !slices.Equal(r.sandboxes.failedKeys(), []string{"DEV-1"}) {
 		t.Errorf("recovery refs for %v, want the worktree kept for DEV-1", r.sandboxes.failedKeys())
 	}

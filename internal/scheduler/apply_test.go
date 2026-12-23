@@ -131,18 +131,34 @@ func answer(t *testing.T, r *rig, id int64) {
 	}
 }
 
+// assertDecidedBy checks each key's timeline has decision id applied, by
+// Naresh.
+func assertDecidedBy(t *testing.T, r *rig, id int64, keys ...string) {
+	t.Helper()
+	for _, key := range keys {
+		steps := r.applySteps(t, key)
+		if len(steps) == 0 {
+			t.Errorf("%s has no applied step, want the decision on its timeline", key)
+		}
+		for step, b := range steps {
+			if b.By != "Naresh" || b.Decision != id {
+				t.Errorf("%s's %s step = %+v, want decision %d by Naresh", key, step, b, id)
+			}
+		}
+	}
+}
+
 func assertApplied(t *testing.T, r *rig, ct *criteriaTracker, id int64) {
 	t.Helper()
 	if got := ct.description("DEV-137"); !strings.Contains(got, "The ticket timeline API.") || tracker.Criteria(got) != actorV3 {
 		t.Errorf("DEV-137 description = %q, want its intro kept and the criteria rewritten", got)
 	}
-	for _, key := range []string{"DEV-137", "DEV-138"} {
-		cs := r.tracker.commentsOn(key)
-		i := slices.IndexFunc(cs, func(c string) bool { return strings.HasPrefix(c, "Applied: decision") })
-		if i < 0 || !strings.Contains(cs[i], "Naresh") || !strings.Contains(cs[i], "Add actor fields as contract v3") {
-			t.Errorf("comments on %s = %q, want an Applied: comment naming the decision and who made it", key, cs)
-		}
+	assertDecidedBy(t, r, id, "DEV-137", "DEV-138")
+	// Only the ticket whose criteria changed is told, in one sentence.
+	if cs := r.tracker.commentsOn("DEV-137"); !slices.Contains(cs, criteriaUpdated) {
+		t.Errorf("comments on DEV-137 = %q, want %q", cs, criteriaUpdated)
 	}
+	wantNoNotes(t, r, "DEV-138")
 	got, err := r.store.PersonDecisionByID(context.Background(), id)
 	if err != nil || got.AppliedAt.IsZero() {
 		t.Errorf("decision = %+v, %v; want it marked applied", got, err)

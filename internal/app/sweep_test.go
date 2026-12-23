@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -145,9 +144,8 @@ func TestSweepMarksAHeldTicketMergedByHandDone(t *testing.T) {
 	if want := []string{"DEV-127 to Done"}; !slices.Equal(mover.moves, want) {
 		t.Errorf("tracker moves = %q, want %q", mover.moves, want)
 	}
-	if len(mover.comments) != 1 || !strings.Contains(mover.comments[0], "https://github.com/o/r/pull/114") ||
-		!strings.Contains(mover.comments[0], "d8028c1") {
-		t.Errorf("tracker comments = %q, want one naming pull request 114 and its commit", mover.comments)
+	if want := []string{"DEV-127: Merged: https://github.com/o/r/pull/114"}; !slices.Equal(mover.comments, want) {
+		t.Errorf("tracker comments = %q, want %q", mover.comments, want)
 	}
 	if merges.repo != "o/r" {
 		t.Errorf("asked GitHub of %q, want o/r", merges.repo)

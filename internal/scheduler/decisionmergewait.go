@@ -109,6 +109,5 @@ func (s *Scheduler) waitForMerge(ctx context.Context, l *loop, a *applying, key,
 	s.save(ctx, t)
 	l.keepHeld(key)
 	s.applyStep(ctx, a, key, StepWaitsMerge, fmt.Sprintf("Held until %s merges; afm resumes it with the decision then.", after))
-	a.changed[key] = append(a.changed[key], fmt.Sprintf("It stays held until %s merges, and afm resumes it with the decision then, with no person step.", after))
 	s.log.Info("held until another ticket merges, by a decision", "ticket", key, "after", after, "decision", a.d.ID)
 }

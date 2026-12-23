@@ -110,19 +110,19 @@ func (s *Scheduler) actionTarget(ctx context.Context, a *applying, n int, act st
 }
 
 // noteAction records a carried-out action: a step on the ticket the
-// criteria moved off, what changed on each ticket for its Applied:
-// comment, and what its builder is told.
+// criteria moved off, the sentence for each ticket whose criteria changed,
+// and what its builder is told.
 func (s *Scheduler) noteAction(ctx context.Context, a *applying, act store.TrackerAction, to string) {
 	if act.From != "" {
 		detail := fmt.Sprintf("Moved %d criteria to %s for decision %d: %s.", len(act.Criteria), to, a.d.ID, strings.Join(act.Criteria, "; "))
 		s.applyStep(ctx, a, act.From, StepMoved, detail)
-		a.changed[act.From] = append(a.changed[act.From], fmt.Sprintf("afm moved these criteria off it to %s:\n\n* %s", to, strings.Join(act.Criteria, "\n* ")))
+		a.changed[act.From] = append(a.changed[act.From], fmt.Sprintf("Some acceptance criteria moved from this ticket to %s.", to))
 		a.tell[act.From] = append(a.tell[act.From], fmt.Sprintf("These criteria moved off your ticket to %s; do not build them here:\n\n* %s",
 			to, strings.Join(act.Criteria, "\n* ")))
 		a.moved = append(a.moved, act.From)
 	}
 	if !act.Files() {
-		a.changed[to] = append(a.changed[to], fmt.Sprintf("afm moved these criteria here from %s:\n\n* %s", act.From, strings.Join(act.Criteria, "\n* ")))
+		a.changed[to] = append(a.changed[to], fmt.Sprintf("Some acceptance criteria moved here from %s.", act.From))
 		a.moved = append(a.moved, to)
 	}
 }
@@ -152,8 +152,10 @@ func (s *Scheduler) fileForAction(ctx context.Context, a *applying, n int, act s
 	subject := cmp.Or(act.From, a.d.Tickets[0])
 	s.recordStep(ctx, appliedBody{Decision: a.d.ID, Ticket: subject, By: a.d.AnsweredBy, Step: StepFiled, Action: n,
 		Detail: fmt.Sprintf("Filed %s, %q, for decision %d.", t.Key, act.Title, a.d.ID), Filed: t.Key})
-	a.changed[subject] = append(a.changed[subject], fmt.Sprintf("afm filed %s, %q, for it.", t.Key, act.Title))
-	if act.From != "" {
+	if act.From == "" {
+		// One split off another ticket is said by the criteria's move.
+		a.changed[subject] = append(a.changed[subject], fmt.Sprintf("A follow-up ticket, %s, was filed for this one.", t.Key))
+	} else {
 		if err := c.Link(ctx, t.Key, act.From, tracker.LinkRelates); err != nil {
 			s.log.Warn("link a ticket a decision filed", "ticket", t.Key, "err", err)
 		}

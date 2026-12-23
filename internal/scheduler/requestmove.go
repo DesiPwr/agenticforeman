@@ -86,11 +86,10 @@ func (s *Scheduler) checkMovable(ctx context.Context, d store.PersonDecision, r 
 // step is recorded on its ticket, and a failure names what was done
 // before it.
 func (s *Scheduler) moveCriterion(ctx context.Context, d store.PersonDecision, r decision.Request, filed string) error {
-	named := requestNamed(d)
 	w := s.criteriaWriter()
 	if w == nil {
 		for _, key := range slices.Concat([]string{r.Ticket}, r.MoveTo) {
-			s.comment(ctx, key, fmt.Sprintf("A person applied %s's %s: %s.\n\nThe tracker cannot edit criteria, so a person must make this change.", r.Ticket, named, r.What()))
+			s.comment(ctx, key, fmt.Sprintf("Please %s, as decided for %s, because afm cannot edit criteria in this tracker.", r.What(), r.Ticket))
 		}
 		return nil
 	}
@@ -104,7 +103,7 @@ func (s *Scheduler) moveCriterion(ctx context.Context, d store.PersonDecision, r
 	if err != nil {
 		return movedSoFar(err, nil, r.Ticket)
 	}
-	m := &move{s: s, w: w, d: d, r: r, named: named, to: cmp.Or(strings.Join(r.MoveTo, ", "), filed)}
+	m := &move{s: s, w: w, d: d, r: r, to: cmp.Or(strings.Join(r.MoveTo, ", "), filed)}
 	if split {
 		m.done = append(m.done, "filed "+filed+" with it")
 		l := splitLinkOf(r, filed)
@@ -185,12 +184,11 @@ func movedSoFar(err error, done []string, source string) error {
 }
 
 // failRequest reports a ticket request whose tracker changes failed: a
-// step and a comment on its ticket saying why and what was done, and the
-// decision open again for its person, so its ticket stays held. Answering
+// step on its ticket saying why and what was done, and the decision open
+// again for its person, so its ticket stays held. Answering
 // it again tries once more: what was done is not done twice.
 func (s *Scheduler) failRequest(ctx context.Context, d store.PersonDecision, r decision.Request, err error) {
 	s.requestStep(ctx, d, r.Ticket, StepCriteriaFailed, fmt.Sprintf("Could not %s: %v.", r.What(), err), "")
-	s.comment(ctx, r.Ticket, fmt.Sprintf("afm could not apply this ticket's %s: %v.\n\nThe decision is open again in afm's inbox; answer it once this is fixed.", requestNamed(d), err))
 	s.reopenUnapplied(ctx, d, err)
 }
 

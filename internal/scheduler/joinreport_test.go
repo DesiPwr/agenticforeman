@@ -174,9 +174,9 @@ func TestATicketFiledWithItsRequestsCriteriaJoinsTheRun(t *testing.T) {
 	if !strings.Contains(got.Description, "Follow-up of DEV-1, raised by QA.") || strings.Contains(got.Description, "decision") {
 		t.Errorf("DEV-2 description = %q, want the plain source line and no decision wording", got.Description)
 	}
-	named := fmt.Sprintf("ticket request (decision %d, Naresh chose: ", d.ID)
-	if cs := r.tracker.commentsOn("DEV-1"); !slices.ContainsFunc(cs, func(c string) bool { return strings.Contains(c, named) }) {
-		t.Errorf("comments on DEV-1 = %q, want one naming %q", cs, named)
+	filed := fmt.Sprintf("afm filed DEV-2, %q, as a follow-up of this ticket.", got.Title)
+	if cs := r.tracker.commentsOn("DEV-1"); !slices.Contains(cs, filed) {
+		t.Errorf("comments on DEV-1 = %q, want %q and no decision wording", cs, filed)
 	}
 }
 

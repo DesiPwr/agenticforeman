@@ -235,7 +235,6 @@ func (s *Scheduler) buildOnWorker(ctx context.Context, machine string, t tracker
 	if errors.Is(err, ErrHeldForPerson) {
 		s.log.Warn("the worker held the ticket for a person", "ticket", t.Key, "machine", machine, "err", err)
 		s.save(ctx, store.Ticket{Key: t.Key, State: StateHeld, Waits: err.Error(), Branch: sb.Branch, PR: before, Attempts: 1})
-		s.comment(ctx, t.Key, fmt.Sprintf("afm is holding this ticket for a person: %v", err))
 		return result{key: t.Key, t: t, err: err, held: err.Error()}
 	}
 	if err != nil {

@@ -71,9 +71,7 @@ func TestReportedNeedOfAnUnmergedPlanTicketWaitsRatherThanHolds(t *testing.T) {
 	if got := r.tracker.stateOf("DEV-2"); got != "Todo" {
 		t.Errorf("DEV-2 is %q in the tracker, want back in Todo", got)
 	}
-	if cs := r.tracker.commentsOn("DEV-2"); len(cs) == 0 || !strings.Contains(cs[len(cs)-1], "waits for DEV-1 to merge") {
-		t.Errorf("comments on DEV-2 = %q, want one saying it waits for DEV-1 to merge", cs)
-	}
+	wantNoNotes(t, r, "DEV-2")
 	evs, err := r.store.ListSubjectEvents(context.Background(), r.runID, "DEV-2", StallEventKinds...)
 	if err != nil || len(evs) != 0 {
 		t.Errorf("stall events on DEV-2 = %+v, %v; want none", evs, err)

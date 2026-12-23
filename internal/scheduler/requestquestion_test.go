@@ -214,7 +214,7 @@ func TestAFailedFilingIsTriedAgainAtTheNextPoll(t *testing.T) {
 }
 
 // assertExportFiled checks the export ticket was filed once, as key,
-// related to DEV-1, and the question DEV-2 closed with the answer naming it.
+// related to DEV-1, and the question DEV-2 closed with nothing said on it.
 func assertExportFiled(t *testing.T, r *rig, ft *filetracker.Tracker, dir string, id int64, key string) {
 	t.Helper()
 	ctx := context.Background()
@@ -232,11 +232,8 @@ func assertExportFiled(t *testing.T, r *rig, ft *filetracker.Tracker, dir string
 	if q.Status != "Done" {
 		t.Errorf("question DEV-2 = %q, want Done", q.Status)
 	}
-	cs := commentBodies(t, ft, "DEV-2")
-	if !slices.ContainsFunc(cs, func(c string) bool {
-		return strings.HasPrefix(c, tracker.AnswerPrefix) && strings.Contains(c, "Applied: "+key)
-	}) {
-		t.Errorf("comments on DEV-2 = %q, want \"Answer: ... Applied: %s\"", cs, key)
+	if cs := commentBodies(t, ft, "DEV-2"); len(cs) != 0 {
+		t.Errorf("comments on DEV-2 = %q, want none: the answer is afm's", cs)
 	}
 	if _, err := r.store.PersonDecisionByID(ctx, id); err != nil {
 		t.Fatal(err)
@@ -316,8 +313,5 @@ func TestTheRepairOnStartDoesNotFileAnAppliedRequestAgain(t *testing.T) {
 	}
 	if f := ticketFile(t, dir, "DEV-1"); strings.Contains(f, "blocked_by") {
 		t.Errorf("DEV-1 =\n%s\nwant its question unlinked", f)
-	}
-	if cs := commentBodies(t, ft, "DEV-2"); !slices.ContainsFunc(cs, func(c string) bool { return strings.Contains(c, "Applied: DEV-9") }) {
-		t.Errorf("comments on DEV-2 = %q, want the applied key DEV-9", cs)
 	}
 }

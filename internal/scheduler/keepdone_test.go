@@ -54,7 +54,7 @@ func TestClosingAQuestionAlreadyDoneLeavesIt(t *testing.T) {
 	s := r.scheduler(t, 1)
 	s.cfg.DoneState = afterMerge
 	r.tracker.state["Q-1"] = "Done"
-	s.closeQuestion(context.Background(), store.PersonDecision{TrackerKey: "Q-1", Answer: 1, Options: []string{"Yes"}, AnsweredBy: "ann"}, "DEV-9", "DEV-9")
+	s.closeQuestion(context.Background(), store.PersonDecision{TrackerKey: "Q-1", Answer: 1, Options: []string{"Yes"}, AnsweredBy: "ann"}, "DEV-9")
 	if st := r.tracker.stateOf("Q-1"); st != "Done" {
 		t.Errorf("Q-1 = %s, want Done: afm moved a closed question", st)
 	}

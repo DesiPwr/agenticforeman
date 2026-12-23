@@ -24,15 +24,18 @@ const EventDecisionApplied = decision.EventApplied
 
 // What applying a decision did to one ticket, as appliedBody.Step says it.
 const (
-	StepCriteria  = "criteria"  // its criteria were rewritten in the tracker
-	StepSentBack  = "sent_back" // it went back to building with the decision
-	StepKept      = "kept"      // its criteria only dropped something, so it was not sent back
-	StepContract  = "contract"  // a contract it produces gets its next version
-	StepLease     = "lease"     // it may extend a merged producer's contract itself
-	StepResumed   = "resumed"   // held for the decision, its next builder starts with it
-	StepDelivered = "delivered" // held for the decision while its builder runs, the answer went to that builder's inbox
-	StepParked    = "parked"    // held for the decision, it is parked out of the run
-	StepOrdered   = "ordered"   // it waits for another ticket to merge, as the tracker blocks link Link says
+	StepCriteria    = "criteria"     // its criteria were rewritten in the tracker
+	StepSentBack    = "sent_back"    // it went back to building with the decision
+	StepKept        = "kept"         // its criteria only dropped something, so it was not sent back
+	StepContract    = "contract"     // a contract it produces gets its next version
+	StepLease       = "lease"        // it may extend a merged producer's contract itself
+	StepResumed     = "resumed"      // held for the decision, its next builder starts with it
+	StepDelivered   = "delivered"    // held for the decision while its builder runs, the answer went to that builder's inbox
+	StepParked      = "parked"       // held for the decision, it is parked out of the run
+	StepOrdered     = "ordered"      // it waits for another ticket to merge, as the tracker blocks link Link says
+	StepOrderFailed = "order_failed" // that link could not be made, so a person must
+	StepNotWaived   = "not_waived"   // the answer asked to waive a finding and waived none
+	StepNotParked   = "not_parked"   // the answer parks it, but was filed in an earlier run
 	// A ticket request's steps, on the ticket that asked.
 	StepRequest        = "request"          // the answer was carried out
 	StepFiled          = decision.StepFiled // the ticket it asked for was filed, as Filed
@@ -67,7 +70,7 @@ type applying struct {
 	d       store.PersonDecision
 	in      plan.Apply
 	tell    map[string][]string // instructions for each ticket's builder
-	changed map[string][]string // what changed for each ticket, for its Applied: comment
+	changed map[string][]string // sentences on each ticket whose criteria changed
 	moved   []string            // tickets whose criteria the chosen option's tracker actions edited
 }
 
@@ -205,9 +208,9 @@ type ticketGetter interface {
 // in conductor code: criteria rewritten in the tracker, tickets sent back
 // or kept, contracts given their next version by their producer or, once
 // it merged, by the waiting consumer under a lease, and the held tickets
-// resumed with the decision. Each step is an event on its ticket, and each
-// affected ticket gets an Applied: comment. A step that fails is logged and
-// the rest still run: the decision is applied once.
+// resumed with the decision. Each step is an event on its ticket, and only a
+// ticket whose criteria changed is told. A step that fails is logged and the
+// rest still run: the decision is applied once.
 func (s *Scheduler) applyDecision(ctx context.Context, l *loop, a *applying, out plan.Applied) {
 	// Before anything resumes, so the next review is given the waiver and
 	// the builder is told to keep the change.
@@ -230,13 +233,7 @@ func (s *Scheduler) applyDecision(ctx context.Context, l *loop, a *applying, out
 	for _, key := range a.d.Hold {
 		s.applyHold(ctx, l, a, out, key)
 	}
-	keys := slices.Clone(a.d.Tickets)
 	for _, key := range slices.Sorted(maps.Keys(a.changed)) {
-		if !slices.Contains(keys, key) {
-			keys = append(keys, key)
-		}
-	}
-	for _, key := range keys {
 		s.appliedComment(ctx, a, key)
 	}
 	if err := s.d.Decisions.MarkPersonDecisionApplied(ctx, a.d.ID); err != nil {
@@ -253,9 +250,6 @@ func (s *Scheduler) applyDecision(ctx context.Context, l *loop, a *applying, out
 // by hand.
 func (s *Scheduler) applyUnaccounted(ctx context.Context, l *loop, a *applying, err error) {
 	s.log.Warn("the architect could not account for an answer; its held tickets resume with it", "decision", a.d.ID, "err", err)
-	for _, key := range a.d.Hold {
-		a.changed[key] = append(a.changed[key], "The architect could not account for the answer ("+err.Error()+"), so no criteria were rewritten.")
-	}
 	s.applyDecision(ctx, l, a, plan.Applied{})
 }
 
@@ -277,15 +271,15 @@ func (s *Scheduler) rewrite(ctx context.Context, l *loop, a *applying, rw plan.R
 	w, ok := s.d.Tracker.(tracker.DescriptionWriter)
 	switch {
 	case !ok:
-		s.log.Warn("the tracker cannot rewrite criteria; the new ones are in the Applied: comment", "ticket", rw.Ticket)
-		a.changed[rw.Ticket] = append(a.changed[rw.Ticket], "Its criteria should now read:\n\n"+rw.Criteria)
+		s.log.Warn("the tracker cannot rewrite criteria; its comment asks a person to", "ticket", rw.Ticket)
+		a.changed[rw.Ticket] = append(a.changed[rw.Ticket], editRequest(old, desc))
 	default:
 		if err := w.SetDescription(ctx, rw.Ticket, desc); err != nil {
 			s.log.Warn("rewrite criteria", "ticket", rw.Ticket, "err", err)
-			a.changed[rw.Ticket] = append(a.changed[rw.Ticket], "Rewriting its criteria failed; they should now read:\n\n"+rw.Criteria)
+			a.changed[rw.Ticket] = append(a.changed[rw.Ticket], editRequest(old, desc))
 			break
 		}
-		a.changed[rw.Ticket] = append(a.changed[rw.Ticket], "Its criteria were rewritten to:\n\n"+rw.Criteria)
+		a.changed[rw.Ticket] = append(a.changed[rw.Ticket], criteriaUpdated)
 		s.applyStep(ctx, a, rw.Ticket, StepCriteria, "Its criteria now read: "+oneLine(rw.Criteria))
 	}
 	if t, ok := l.known[rw.Ticket]; ok {
@@ -297,7 +291,6 @@ func (s *Scheduler) rewrite(ctx context.Context, l *loop, a *applying, rw plan.R
 	}
 	if tracker.AddsNothing(tracker.Criteria(old), rw.Criteria) {
 		s.applyStep(ctx, a, rw.Ticket, StepKept, "Its new criteria only drop what it was asked, and its work meets the rest, so it was not sent back.")
-		a.changed[rw.Ticket] = append(a.changed[rw.Ticket], "Its new criteria only drop something, so its work was not sent back.")
 		return
 	}
 	a.tell[rw.Ticket] = append(a.tell[rw.Ticket], "Your ticket's Acceptance criteria were rewritten for this decision. They now read:\n\n"+rw.Criteria)
@@ -332,7 +325,6 @@ func (s *Scheduler) nextVersion(ctx context.Context, l *loop, a *applying, nv pl
 			building = append(building, p)
 			a.tell[p] = append(a.tell[p], "You produce "+nv.Surface+". "+ask+" Then build to it.")
 			s.applyStep(ctx, a, p, StepContract, fmt.Sprintf("It proposes %s v%d: %s.", nv.Surface, next, nv.Change))
-			a.changed[p] = append(a.changed[p], fmt.Sprintf("It proposes %s v%d: %s.", nv.Surface, next, nv.Change))
 		}
 	}
 	for _, h := range a.d.Hold {
@@ -366,7 +358,6 @@ func (s *Scheduler) grantExtend(ctx context.Context, a *applying, key string, nv
 	a.tell[key] = append(a.tell[key], fmt.Sprintf("No producer of it is building or has an open pull request (one merged is not reopened), so you extend it yourself: you hold a lease on %s. %s "+
 		"Once it is frozen, build to it.", nv.Surface, ask))
 	s.applyStep(ctx, a, key, StepLease, fmt.Sprintf("Lease on %s granted by the architect to extend it to v%d: %s.", nv.Surface, next, nv.Change))
-	a.changed[key] = append(a.changed[key], fmt.Sprintf("It holds a lease on %s to extend it to v%d: %s.", nv.Surface, next, nv.Change))
 }
 
 // sendBack gives a ticket at work the decision as its next instruction:
@@ -379,7 +370,6 @@ func (s *Scheduler) sendBack(ctx context.Context, l *loop, a *applying, key stri
 	}
 	l.sendBacks[key] = decisionPrompt(a.d, a.tell[key])
 	s.applyStep(ctx, a, key, StepSentBack, "Back to building with the decision as its instruction.")
-	a.changed[key] = append(a.changed[key], "Its work went back to building with the decision as its instruction.")
 }
 
 // checkSendBacks sends each open pull request a decision sent back to its
@@ -422,8 +412,6 @@ func (s *Scheduler) rework(ctx context.Context, w waitingPR, prompt string) resu
 	j := &job{s: s, t: w.t, sb: w.sb, session: w.session, pr: w.pr}
 	pr, _, err := j.redo(ctx, "a person's decision sent back pull request", "applying the decision", prompt, nil)
 	if err == nil {
-		j.comment(ctx, fmt.Sprintf("A person's decision sent this ticket back to building while pull request %s was open. "+
-			"The builder applied it, the review gate passed again, and CI runs on the new commit.", pr.URL))
 		return result{key: w.t.Key, t: w.t, sb: j.sb, pr: &pr, session: j.session, ciRounds: w.ci.rounds}
 	}
 	if ctx.Err() != nil {
@@ -457,7 +445,6 @@ func (s *Scheduler) resumeHeld(ctx context.Context, l *loop, a *applying, key, r
 		return
 	}
 	s.applyStep(ctx, a, key, StepResumed, "Given to the next builder: it starts with the decision and the note as its first instruction.")
-	a.changed[key] = append(a.changed[key], "It was held for the decision and resumes with it as its next instruction.")
 }
 
 // deliverAnswer sends the answer to key's running builder's inbox and
@@ -474,7 +461,6 @@ func (s *Scheduler) deliverAnswer(ctx context.Context, a *applying, key, note st
 	}
 	s.recordStep(ctx, appliedBody{Decision: a.d.ID, Ticket: key, By: a.d.AnsweredBy, Step: StepDelivered, Message: m.ID,
 		Detail: fmt.Sprintf("Delivered to the running builder's inbox as message %d.", m.ID)})
-	a.changed[key] = append(a.changed[key], "Its builder was still running, so the decision and the note went to its inbox.")
 	return true
 }
 
@@ -515,22 +501,14 @@ func decisionPrompt(d store.PersonDecision, tell []string) string {
 	return b.String()
 }
 
-// appliedComment says on the ticket that the decision was applied, who
-// made it, and what changed for the ticket.
+// appliedComment says on a ticket that applying the decision changed its
+// criteria, in at most maxSentences sentences.
 func (s *Scheduler) appliedComment(ctx context.Context, a *applying, key string) {
-	text := "Applied: " + chosen(a.d) + "."
-	if a.d.Note != "" {
-		text += "\n\nTheir note: " + a.d.Note
+	says := a.changed[key]
+	if len(says) > maxSentences {
+		says = []string{criteriaUpdated}
 	}
-	for _, c := range a.changed[key] {
-		text += "\n\n" + c
-	}
-	if len(a.changed[key]) == 0 {
-		text += "\n\nNothing changed for this ticket."
-	}
-	if err := s.d.Tracker.Comment(ctx, key, text); err != nil {
-		s.log.Warn("comment the applied decision", "ticket", key, "err", err)
-	}
+	s.comment(ctx, key, strings.Join(says, " "))
 }
 
 func (s *Scheduler) applyStep(ctx context.Context, a *applying, key, step, detail string) {

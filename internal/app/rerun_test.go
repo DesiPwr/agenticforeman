@@ -116,8 +116,8 @@ func TestResumingAHeldTicketOfAnEndedRunRerunsItsApprovedPlan(t *testing.T) {
 	if taken, err := f.st.TakeResume(ctx, res.Rerun, "DEV-50"); err != nil || taken.Note != "the check is fixed" {
 		t.Errorf("the rerun's resume = %+v, %v; want ana's note", taken, err)
 	}
-	if len(f.q.moves) != 1 || len(f.q.comments) != 1 || !strings.Contains(f.q.comments[0], "run "+itoa(res.Rerun)) {
-		t.Errorf("tracker moves %v, comments %v; want one of each, naming the rerun", f.q.moves, f.q.comments)
+	if len(f.q.moves) != 1 || len(f.q.comments) != 0 {
+		t.Errorf("tracker moves %v, comments %v; want one move and no comment", f.q.moves, f.q.comments)
 	}
 }
 

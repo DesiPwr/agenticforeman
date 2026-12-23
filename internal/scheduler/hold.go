@@ -222,9 +222,7 @@ func (j *job) hold(ctx context.Context, h *heldByOperator) string {
 	why := OperatorHeldWaits(h.By, h.Reason)
 	j.s.save(ctx, store.Ticket{Key: j.t.Key, State: StateHeld, Waits: why, Branch: j.sb.Branch, PR: j.pr, Attempts: j.attempts()})
 	j.s.stopLeases(ctx, j.t.Key)
-	j.comment(ctx, fmt.Sprintf("%s held this ticket with afm hold: %s\n\nafm stopped its builder. Work is kept: %s. afm resume brings it back.",
-		h.By, h.Reason, kept))
-	j.s.log.Info("held by the operator; its builder stopped", "ticket", j.t.Key, "by", h.By)
+	j.s.log.Info("held by the operator; its builder stopped", "ticket", j.t.Key, "by", h.By, "kept", kept)
 	return why
 }
 
@@ -289,9 +287,6 @@ func (s *Scheduler) takeHold(ctx context.Context, l *loop, key string, h HoldAsk
 	delete(l.waits, key)
 	delete(l.continuing, key)
 	s.save(ctx, store.Ticket{Key: key, State: StateHeld, Waits: OperatorHeldWaits(h.By, h.Reason)})
-	if err := s.d.Tracker.Comment(ctx, key, fmt.Sprintf("%s held this ticket with afm hold: %s\n\nafm will not start it in this run until afm resume brings it back.", h.By, h.Reason)); err != nil {
-		s.log.Warn("comment the operator's hold", "ticket", key, "err", err)
-	}
 	s.log.Info("held by the operator before it started", "ticket", key, "by", h.By)
 }
 
@@ -310,10 +305,6 @@ func (s *Scheduler) holdStalled(ctx context.Context, l *loop, key string, h Hold
 	l.keepHeld(key)
 	delete(l.stalls, key)
 	s.save(ctx, store.Ticket{Key: key, State: StateHeld, Waits: OperatorHeldWaits(h.By, h.Reason), Branch: t.Branch, PR: t.PR, Attempts: t.Attempts})
-	note := fmt.Sprintf("%s held this stalled ticket with afm hold: %s\n\nIts work is kept. afm resume brings it back.", h.By, h.Reason)
-	if err := s.d.Tracker.Comment(ctx, key, note); err != nil {
-		s.log.Warn("comment the operator's hold", "ticket", key, "err", err)
-	}
 	s.log.Info("held by the operator while stalled", "ticket", key, "by", h.By)
 	return true
 }

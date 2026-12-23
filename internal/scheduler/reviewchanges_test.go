@@ -144,13 +144,13 @@ func TestChangesStillRequestedAfterTwoRoundsHoldTheTicket(t *testing.T) {
 	if got := r.ticket(t, "DEV-1").State; got != StateHeld {
 		t.Errorf("state = %q, want held", got)
 	}
-	comments := r.tracker.commentsOn("DEV-1")
-	held := comments[len(comments)-1]
-	for _, want := range []string{"holding", "2 rounds", "ann", "internal/a.go:12", "rename this to Total", "internal/a_test.go:40"} {
+	held := r.saidAll(t, "DEV-1")
+	for _, want := range []string{"2 rounds", "ann", "internal/a.go:12", "rename this to Total", "internal/a_test.go:40"} {
 		if !strings.Contains(held, want) {
-			t.Errorf("hold comment %q does not hold %q", held, want)
+			t.Errorf("timeline %q does not hold %q", held, want)
 		}
 	}
+	wantNoNotes(t, r, "DEV-1")
 	_, prComments, asked := fr.state()
 	if len(prComments) != 3 || !strings.Contains(prComments[2], "a person") {
 		t.Errorf("pull request comments = %q, want two replies and a note that a person takes it on", prComments)

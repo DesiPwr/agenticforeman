@@ -48,9 +48,6 @@ func otherRepoWhy(repo string, repos []string, state string) string {
 func (s *Scheduler) reroute(ctx context.Context, l *loop, st *stalled, repo, why string) {
 	ctx = context.WithoutCancel(ctx)
 	key := st.t.Key
-	b := st.body()
-	b.Decision = why
-	s.stallEvent(ctx, key, EventStallRerouted, b)
 	waits := fmt.Sprintf("belongs in %s, which this run does not hold: %s", repo, why)
 	s.drop(ctx, l, store.Ticket{Key: key, Branch: st.sb.Branch, PR: st.pr, Attempts: st.attempt}, waits, DropAsked{By: "afm", Reason: waits})
 	done := fmt.Sprintf("afm moved it back to %s for a plan on %s", s.cfg.Query.State, repo)
@@ -64,6 +61,9 @@ func (s *Scheduler) reroute(ctx context.Context, l *loop, st *stalled, repo, why
 			done = got
 		}
 	}
-	s.comment(ctx, key, fmt.Sprintf("afm took this ticket out of run %d: it %s.\n\n%s. Work is kept: %s.", s.cfg.RunID, waits, done, st.kept))
-	s.log.Info("rerouted to its repo", "ticket", key, "repo", repo)
+	// Once planned there, so the timeline says where it went.
+	b := st.body()
+	b.Decision = why + ". " + done
+	s.stallEvent(ctx, key, EventStallRerouted, b)
+	s.log.Info("rerouted to its repo", "ticket", key, "repo", repo, "done", done, "kept", st.kept)
 }

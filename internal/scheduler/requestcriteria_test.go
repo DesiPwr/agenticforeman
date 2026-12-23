@@ -198,9 +198,8 @@ func TestARequestWhoseCriterionMatchesNoneFailsWithTheReason(t *testing.T) {
 	if got := read("XY-4079").Description; got != srcDesc {
 		t.Errorf("XY-4079 description = %q, want it untouched", got)
 	}
-	cs := read("XY-4079").Comments
-	if !slices.ContainsFunc(cs, func(c string) bool { return strings.Contains(c, "Search finds refunds") }) {
-		t.Errorf("XY-4079 comments = %q, want one giving the reason", cs)
+	if cs := read("XY-4079").Comments; len(cs) != 0 {
+		t.Errorf("XY-4079 comments = %q, want none: the reason is in the inbox", cs)
 	}
 	// J-101 would be the first ticket the fake files.
 	if _, err := ct.Get(context.Background(), "J-101"); err == nil {
@@ -228,8 +227,7 @@ func TestAMoveThatPartlyFailsIsReported(t *testing.T) {
 	if s := rg.applySteps(t, "XY-4076")[StepCriteriaFailed]; !strings.Contains(s.Detail, "XY-4077") || !strings.Contains(s.Detail, "XY-4999") {
 		t.Errorf("XY-4076's failed step = %+v, want what landed (XY-4077) and what did not (XY-4999)", s)
 	}
-	cs := read("XY-4076").Comments
-	if !slices.ContainsFunc(cs, func(c string) bool { return strings.Contains(c, "XY-4999") && strings.Contains(c, "XY-4077") }) {
-		t.Errorf("XY-4076 comments = %q, want the partial failure reported", cs)
+	if cs := read("XY-4076").Comments; len(cs) != 0 {
+		t.Errorf("XY-4076 comments = %q, want none: the failure is on the timeline", cs)
 	}
 }

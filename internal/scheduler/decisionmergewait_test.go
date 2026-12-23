@@ -42,9 +42,10 @@ func TestADecisionHoldingATicketUntilAnotherMergesRecordsTheWait(t *testing.T) {
 	if st := r.tracker.stateOf("DEV-1"); st != "In Progress" {
 		t.Errorf("DEV-1 is %q in the tracker, want it left In Progress until XY-9 merges", st)
 	}
-	if c := r.tracker.commentsOn("DEV-1"); !slices.ContainsFunc(c, func(s string) bool { return strings.Contains(s, "XY-9 merges") }) {
-		t.Errorf("DEV-1 comments = %q, want the Applied: comment to say it waits for XY-9 to merge", c)
+	if said := r.saidAll(t, "DEV-1"); !strings.Contains(said, "XY-9 merges") {
+		t.Errorf("DEV-1's timeline = %q, want it to say it waits for XY-9 to merge", said)
 	}
+	wantNoNotes(t, r, "DEV-1")
 }
 
 // The architect gave no order, but

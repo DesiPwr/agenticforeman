@@ -34,8 +34,8 @@ func (s *Scheduler) stallWorkerBase(ctx context.Context, w waitingPR, rounds int
 	err := fmt.Errorf("pull request %d still conflicts with %s in %s after %d base update rounds on its pinned worker, "+
 		"so afm stopped handing it more: a person resolves the conflict, or resumes the ticket", w.pr, base, list(w.conflicts), rounds)
 	s.recordEvent(ctx, w.t.Key, EventConflictsLeft, ConflictsLeft{Files: w.conflicts})
+	s.stallEvent(ctx, w.t.Key, EventStalled, stallBody{Reason: err.Error(), PR: w.pr, Attempt: max(w.attempt, 1)})
 	s.save(ctx, store.Ticket{Key: w.t.Key, State: StateStalled, Branch: w.sb.Branch, PR: w.pr, Attempts: max(w.attempt, 1)})
-	s.comment(ctx, w.t.Key, "afm stalled this ticket: "+err.Error())
 	s.log.Warn("stalled", "ticket", w.t.Key, "err", err)
 	return result{key: w.t.Key, t: w.t, err: err}
 }

@@ -62,9 +62,10 @@ func checkRerouted(t *testing.T, r *rig, rr *fakeRerouter, repo string) {
 	if err != nil || len(ds) != 0 {
 		t.Errorf("open decisions = %+v, %v; want none: no person is asked", ds, err)
 	}
-	if cs := r.tracker.commentsOn("DEV-1"); len(cs) == 0 || !strings.Contains(cs[len(cs)-1], "planned in a run on "+repo) {
-		t.Errorf("comments = %q, want the last to say where it went", cs)
+	if cs := r.said(t, "DEV-1"); len(cs) == 0 || !strings.Contains(r.saidAll(t, "DEV-1"), "planned in a run on "+repo) {
+		t.Errorf("timeline = %q, want it saying where it went", cs)
 	}
+	wantNoNotes(t, r, "DEV-1")
 }
 
 // A ticket that stalls in a run that does not hold the repo its
