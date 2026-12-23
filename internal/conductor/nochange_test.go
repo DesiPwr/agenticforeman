@@ -3,10 +3,12 @@ package conductor
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/DesiPwr/agenticforeman/internal/scheduler"
 	"github.com/DesiPwr/agenticforeman/internal/ship"
 	"github.com/DesiPwr/agenticforeman/internal/workerproto"
 )
@@ -50,6 +52,72 @@ func TestAWorkerThatPushedNothing(t *testing.T) {
 				t.Errorf("opened %d pull requests, want none", n)
 			}
 		})
+	}
+}
+
+// With the review placed on another machine, the record is still the
+// builder's report, never what the reviewer said, whether the builder
+// pushed empty commits or nothing.
+func TestAReviewElsewhereKeepsTheBuildersReportInTheRecord(t *testing.T) {
+	t.Parallel()
+	for _, pushed := range []bool{true, false} {
+		t.Run(fmt.Sprintf("pushed %v", pushed), func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			f := newFixture(t, online("ann", 1), online("bob", 1))
+			f.rw.run.ReviewConnectors = []string{"pg"}
+			f.rw.run.Unchanged = func(context.Context, string, string) ([]string, bool, error) { return nil, true, nil }
+			_, _ = f.desk.Work(ctx, "bob", &workerproto.WorkRequest{Machine: "bob", Slots: 1, Connectors: []string{"pg"}})
+			done := f.build("ann")
+			g := ask(t, f.desk, workerproto.WorkRequest{Machine: "ann", Slots: 1})
+			head := startingHead(t, f.remote, false)
+			if pushed {
+				head = pushBranch(t, f.remote)
+			}
+			if err := f.desk.Result(ctx, "ann", &workerproto.Result{Lease: g.Lease, Ticket: "DEV-7", Outcome: workerproto.OutcomeDone,
+				Branch: "afm/dev-7", Head: head, Why: "repaired 3 rows"}); err != nil {
+				t.Fatal(err)
+			}
+			r := ask(t, f.desk, workerproto.WorkRequest{Machine: "bob", Slots: 1, Connectors: []string{"pg"}})
+			if err := f.desk.Result(ctx, "bob", &workerproto.Result{Lease: r.Lease, Ticket: "DEV-7", Outcome: workerproto.OutcomeDone,
+				Branch: "afm/dev-7", Head: head, Why: "the review gate passed"}); err != nil {
+				t.Fatal(err)
+			}
+			checkSummary(t, wait(t, done).err, "repaired 3 rows")
+		})
+	}
+}
+
+// A review alone has no builder's report to record: what the reviewer says
+// is not one.
+func TestAReviewAloneRecordsNoBuildersReport(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newFixture(t, online("ann", 1))
+	f.rw.run.Unchanged = func(context.Context, string, string) ([]string, bool, error) { return nil, true, nil }
+	head := pushBranch(t, f.remote)
+	done := make(chan built, 1)
+	go func() {
+		pr, err := f.rw.Review(ctx, "ann", ticket, scheduler.WorkOrder{})
+		done <- built{pr, err}
+	}()
+	g := ask(t, f.desk, workerproto.WorkRequest{Machine: "ann", Slots: 1})
+	if err := f.desk.Result(ctx, "ann", &workerproto.Result{Lease: g.Lease, Ticket: "DEV-7", Outcome: workerproto.OutcomeDone,
+		Branch: "afm/dev-7", Head: head, Why: "reviewed on ann"}); err != nil {
+		t.Fatal(err)
+	}
+	checkSummary(t, wait(t, done).err, "")
+}
+
+// checkSummary checks err is a NoChange carrying summary.
+func checkSummary(t *testing.T, err error, summary string) {
+	t.Helper()
+	var none *ship.NoChange
+	if !errors.As(err, &none) {
+		t.Fatalf("err = %v; want a NoChange", err)
+	}
+	if none.Summary != summary {
+		t.Errorf("summary = %q; want %q", none.Summary, summary)
 	}
 }
 

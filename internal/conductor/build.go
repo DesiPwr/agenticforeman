@@ -61,7 +61,9 @@ func (w *RunWorkers) Review(ctx context.Context, machine string, t tracker.Ticke
 	if err != nil {
 		return github.PR{}, err
 	}
-	return w.publish(ctx, t, res, g)
+	// No builder ran, so there is no report to record: res.Why is the
+	// reviewer's.
+	return w.publish(ctx, t, res, "", g)
 }
 
 func (w *RunWorkers) build(ctx context.Context, machine string, t tracker.Ticket, o *scheduler.WorkOrder) (pr github.PR, err error) {
@@ -106,12 +108,14 @@ func (w *RunWorkers) buildOn(ctx context.Context, machine string, t tracker.Tick
 	if err != nil {
 		return github.PR{}, err
 	}
+	// The builder's report, which a review elsewhere replaces in res.
+	report := res.Why
 	if review.Machine != machine {
 		if res, err = w.reviewElsewhere(ctx, g, review, t, o); err != nil {
 			return github.PR{}, err
 		}
 	}
-	return w.publish(ctx, t, res, g)
+	return w.publish(ctx, t, res, report, g)
 }
 
 // grant leases t to m and makes the grant of task for it, with its work
@@ -313,9 +317,11 @@ func (w *RunWorkers) withEarlier(ctx context.Context, key string, o *scheduler.W
 // then opens the pull request as the conductor, or keeps the one the
 // ticket's earlier work has open, and ends the lease. The pull request
 // names the branch it is from, which only the grant knows, so the
-// scheduler can check it against a moved base.
-func (w *RunWorkers) publish(ctx context.Context, t tracker.Ticket, res workerproto.Result, g workerproto.WorkGrant) (github.PR, error) {
-	pr, err := w.publishPR(ctx, t, res, g)
+// scheduler can check it against a moved base. report is what the ticket's
+// builder reported, for the record of one that changed no file.
+func (w *RunWorkers) publish(ctx context.Context, t tracker.Ticket, res workerproto.Result, report string,
+	g workerproto.WorkGrant) (github.PR, error) {
+	pr, err := w.publishPR(ctx, t, res, report, g)
 	if err != nil {
 		return github.PR{}, err
 	}
@@ -323,11 +329,12 @@ func (w *RunWorkers) publish(ctx context.Context, t tracker.Ticket, res workerpr
 	return pr, nil
 }
 
-func (w *RunWorkers) publishPR(ctx context.Context, t tracker.Ticket, res workerproto.Result, g workerproto.WorkGrant) (github.PR, error) {
+func (w *RunWorkers) publishPR(ctx context.Context, t tracker.Ticket, res workerproto.Result, report string,
+	g workerproto.WorkGrant) (github.PR, error) {
 	branch := g.Plan.Branch
 	at, err := remoteHead(ctx, w.run.Remote, branch)
 	if err != nil {
-		return github.PR{}, w.pushedNothing(ctx, res, g, err)
+		return github.PR{}, w.pushedNothing(ctx, res, report, g, err)
 	}
 	if at != res.Head {
 		return github.PR{}, fmt.Errorf("publish %s: the machine that built it reported %s pushed at %q, but the remote has it at %q", t.Key, branch, res.Head, at)
@@ -347,7 +354,7 @@ func (w *RunWorkers) publishPR(ctx context.Context, t tracker.Ticket, res worker
 		w.retitleKept(ctx, t, open.Number, res.Head)
 		return w.keep(ctx, t, res, workerproto.EarlierWork{Branch: branch, PR: open.Number, URL: open.URL}), nil
 	}
-	if err := w.unchanged(ctx, res, branch); err != nil {
+	if err := w.unchanged(ctx, res.Head, report, branch); err != nil {
 		return github.PR{}, fmt.Errorf("publish %s: %w", t.Key, err)
 	}
 	title, err := w.title(ctx, prs, t, res.Head)
@@ -369,25 +376,26 @@ func (w *RunWorkers) publishPR(ctx context.Context, t tracker.Ticket, res worker
 // unchanged returns a *ship.NoChange for a pushed branch that differs from
 // the base by no file, which gets no pull request; nil when it has changes,
 // or the run reads none.
-func (w *RunWorkers) unchanged(ctx context.Context, res workerproto.Result, branch string) error {
+func (w *RunWorkers) unchanged(ctx context.Context, head, report, branch string) error {
 	if w.run.Unchanged == nil {
 		return nil
 	}
-	commits, same, err := w.run.Unchanged(ctx, branch, res.Head)
+	commits, same, err := w.run.Unchanged(ctx, branch, head)
 	if err != nil {
 		return err
 	}
 	if !same {
 		return nil
 	}
-	return &ship.NoChange{Branch: branch, Summary: res.Why, Commits: commits}
+	return &ship.NoChange{Branch: branch, Summary: report, Commits: commits}
 }
 
 // pushedNothing is why a result whose branch could not be read on the remote
 // ends: a *ship.NoChange when there is no branch because the worker's builder
 // committed nothing, its head holding no commit the base lacks, else missing.
 // A worker pushes only a head that moved, so no commit means no branch.
-func (w *RunWorkers) pushedNothing(ctx context.Context, res workerproto.Result, g workerproto.WorkGrant, missing error) error {
+func (w *RunWorkers) pushedNothing(ctx context.Context, res workerproto.Result, report string, g workerproto.WorkGrant,
+	missing error) error {
 	e := g.Earlier
 	if !errors.Is(missing, errNoBranch) || (e != nil && e.PR != 0) || res.Head == "" || w.run.Unchanged == nil {
 		return missing
@@ -399,7 +407,7 @@ func (w *RunWorkers) pushedNothing(ctx context.Context, res workerproto.Result, 
 	if !same || len(commits) > 0 {
 		return missing
 	}
-	return fmt.Errorf("publish %s: %w", g.Ticket.Key, &ship.NoChange{Branch: g.Plan.Branch, Summary: res.Why})
+	return fmt.Errorf("publish %s: %w", g.Ticket.Key, &ship.NoChange{Branch: g.Plan.Branch, Summary: report})
 }
 
 // OpenFinder finds the pull request open from a branch. *github.Client is
