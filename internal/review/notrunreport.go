@@ -53,19 +53,31 @@ func reportNotRun(report string) []string {
 	for line := range strings.SplitSeq(report, "\n") {
 		title := heading.MatchString(line) || boldLabel.MatchString(line)
 		for _, at := range notRun.FindAllStringIndex(line, -1) {
-			m := line[at[0]:at[1]]
-			if isCouldNotRun(m) && (title || negated(line[:at[0]], m, line[at[1]:])) {
-				continue
+			if m, ok := notRunItem(line, at, title); ok {
+				out = append(out, plain(m))
 			}
-			// notRun cuts at a colon or a dot, so a match naming nothing
-			// is read on to the end of its sentence.
-			if namesNothing(m) {
-				m = sentence(line[at[0]:])
-			}
-			out = append(out, plain(m))
 		}
 	}
 	return out
+}
+
+// notRunItem is what the match of notRun at at in line says was not run, or
+// false when it says no such thing.
+func notRunItem(line string, at []int, title bool) (string, bool) {
+	before, m, after := line[:at[0]], line[at[0]:at[1]], line[at[1]:]
+	if !isCouldNotRun(m) {
+		return m, true
+	}
+	subject := namedSubject(before)
+	if negated(before, m, after) || title && subject == "" && !namedAfter(line[at[0]:]) {
+		return "", false
+	}
+	// notRun cuts at a colon or a dot, so a match naming nothing is read
+	// on to the end of its sentence, after any subject naming it.
+	if namesNothing(m) {
+		m = subject + sentence(line[at[0]:])
+	}
+	return m, true
 }
 
 func isCouldNotRun(m string) bool {

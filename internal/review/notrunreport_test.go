@@ -173,3 +173,52 @@ func TestGateBlockNotRunStillHolds(t *testing.T) {
 		t.Errorf("incomplete = %q, want the block's item without markdown", v.incomplete)
 	}
 }
+
+// A wholly bold line or a heading that states a named thing did not run is a
+// statement, not a title, with or without a final period.
+func TestGateReportStatementInATitleStillHolds(t *testing.T) {
+	tests := []struct{ name, report, want string }{
+		{"colon and reason", "**I could not run the integration tests: Docker is down**", "could not run the integration tests"},
+		{"no period", "**I could not run the database migration**", "could not run the database migration"},
+		{"no subject", "- **Could not run the database migration**", "Could not run the database migration"},
+		{"underscore bold", "__We could not run the database migration__", "could not run the database migration"},
+		{"command after a colon", "**Could not run: make e2e**", "Could not run: make e2e"},
+		{"heading", "## I could not run the database migration", "could not run the database migration"},
+		{"where it names it", "**I could not run on the real database**", "could not run on the real database"},
+		{"two verbs and a name", "**I could not run or verify the migration**", "could not run or verify the migration"},
+		{"bold, named before", "**The integration tests could not run**", "The integration tests could not run"},
+		{"plain, named before", "The integration tests could not run.", "The integration tests could not run"},
+		{"part bold, named before", "**The integration tests** could not run", "The integration tests could not run"},
+		{"named before, later clause", "Lint passed, but the database migration could not run.", "the database migration could not run"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if v := held(t, gateOK(tt.report)); v.incomplete != tt.want {
+				t.Errorf("incomplete = %q (dropped %+v), want %q", v.incomplete, v.dropped, tt.want)
+			}
+		})
+	}
+}
+
+// Titles whose words around "could not run" name no check stay titles.
+func TestGateReportTitlesStayTitles(t *testing.T) {
+	for _, report := range []string{
+		"**Anything I could not run or verify**",
+		"## Checks I could not run or verify",
+		"## What could not run",
+		"**Checks that could not run**",
+		"**What I could not run here**",
+		"### Anything the reviewer could not run",
+		"**Checks I genuinely could not run**",
+		"**Could not run: none**",
+		"## Checks I could not run locally",
+		"## What I could not run in this sandbox",
+		"**Could not run or verify in this environment**:",
+	} {
+		t.Run(report, func(t *testing.T) {
+			if v := held(t, gateOK(report)); v.incomplete != "" {
+				t.Errorf("incomplete = %q (items %q), want nothing held", v.incomplete, v.notRun)
+			}
+		})
+	}
+}
