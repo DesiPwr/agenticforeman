@@ -100,9 +100,7 @@ func (s *Scheduler) holdOnServer(ctx context.Context, st *stalled) bool {
 	b.Kind, b.Decision = HoldMCP, why
 	s.stallEvent(ctx, key, EventStallHeld, b)
 	s.save(ctx, store.Ticket{Key: key, State: StateHeld, Waits: decision.Waits(d), Branch: st.sb.Branch, PR: st.pr, Attempts: st.attempt})
-	s.comment(ctx, key, fmt.Sprintf("afm is holding this ticket: %s. It retries it once you answer %q, "+
-		"or by itself once the server answers.\n\nWork is kept: %s.", why, ServerOptionRetry, st.kept))
-	s.log.Warn("held on an unreachable MCP server", "ticket", key, "server", server, "decision", d.ID)
+	s.log.Warn("held on an unreachable MCP server", "ticket", key, "server", server, "decision", d.ID, "kept", st.kept)
 	return true
 }
 
@@ -168,7 +166,6 @@ func (s *Scheduler) applyServerDown(ctx context.Context, l *loop, d store.Person
 		if !retry {
 			detail := fmt.Sprintf("It stays held until a person resumes it, the MCP server %s being off.", server)
 			s.applyStep(ctx, a, key, StepKept, detail)
-			a.changed[key] = append(a.changed[key], detail)
 			continue
 		}
 		note := fmt.Sprintf("The MCP server %s, which could not be reached, is back: %s. Carry on with the ticket, "+
@@ -181,10 +178,6 @@ func (s *Scheduler) applyServerDown(ctx context.Context, l *loop, d store.Person
 		}
 		delete(l.probedAt, server)
 		s.applyStep(ctx, a, key, StepResumed, "Retries now the MCP server "+server+" is back.")
-		a.changed[key] = append(a.changed[key], "It was held until the MCP server "+server+" was back, and is retried.")
-	}
-	for _, key := range d.Hold {
-		s.appliedComment(ctx, a, key)
 	}
 	s.markApplied(ctx, d)
 }

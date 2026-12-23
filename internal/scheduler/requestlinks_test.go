@@ -50,9 +50,20 @@ func TestASplitFilesTheCriterionWithItsLinks(t *testing.T) {
 	}
 }
 
-// failedComments are the comments saying a tracker change failed.
-func failedComments(comments []string) []string {
-	return slices.DeleteFunc(slices.Clone(comments), func(c string) bool { return !strings.Contains(c, "could not apply") })
+// failedSteps counts the timeline steps saying decision id's changes failed.
+func failedSteps(t *testing.T, r *rig, id int64) int {
+	t.Helper()
+	evs, err := r.store.DecisionEvents(context.Background(), EventDecisionApplied, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, e := range evs {
+		if strings.Contains(e.Body, `"step":"`+StepCriteriaFailed+`"`) {
+			n++
+		}
+	}
+	return n
 }
 
 // A request that cannot be applied is reported once, saying what to do by
@@ -71,13 +82,16 @@ func TestAnUnappliableRequestIsReportedOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.applyRequests(ctx, newLoop())
-	got := failedComments(read("XY-4076").Comments)
-	if len(got) != 1 {
-		t.Fatalf("comments = %q, want the failure reported once", got)
+	if n := failedSteps(t, rg, d.ID); n != 1 {
+		t.Errorf("failed steps = %d, want the failure reported once", n)
 	}
+	if cs := read("XY-4076").Comments; len(cs) != 0 {
+		t.Errorf("comments = %q, want none: the report is in the inbox", cs)
+	}
+	why := applyErrorOf(t, rg, d.ID)
 	for _, want := range []string{"by hand", "Not on the ticket", "XY-4077"} {
-		if !strings.Contains(got[0], want) {
-			t.Errorf("comment = %q, want it to say %q", got[0], want)
+		if !strings.Contains(why, want) {
+			t.Errorf("apply error = %q, want it to say %q", why, want)
 		}
 	}
 }
@@ -137,8 +151,8 @@ func TestAFailedTrackerAnswerIsNotReadAgain(t *testing.T) {
 			t.Fatalf("decision = %+v, want it open", got)
 		}
 	}
-	if got := failedComments(commentBodies(t, ft, "DEV-1")); len(got) != 1 {
-		t.Fatalf("comments = %q, want one report", got)
+	if n := failedSteps(t, r, d.ID); n != 1 {
+		t.Fatalf("failed steps = %d, want one report", n)
 	}
 	if err := ft.Comment(ctx, q.Key, "Answer: 2"); err != nil {
 		t.Fatal(err)
@@ -173,9 +187,8 @@ func TestAFilingThatKeepsFailingIsReportedAndStops(t *testing.T) {
 	if got.State != store.PersonDecisionOpen || !strings.Contains(got.ApplyError, "tracker is down") {
 		t.Fatalf("decision = %+v, want it open saying why", got)
 	}
-	cs := failedComments(commentBodies(t, ft, "DEV-1"))
-	if len(cs) != 1 || !strings.Contains(cs[0], "by hand") {
-		t.Errorf("comments = %q, want one report saying what to do by hand", cs)
+	if n := failedSteps(t, r, d.ID); n != 1 || !strings.Contains(got.ApplyError, "by hand") {
+		t.Errorf("failed steps = %d, apply error = %q; want one report saying what to do by hand", n, got.ApplyError)
 	}
 }
 
@@ -200,8 +213,8 @@ func TestAFailedRequestIsNotJudgedAgain(t *testing.T) {
 	}
 }
 
-// An option's tracker changes that fail are reported on the ticket once,
-// saying what to do by hand.
+// An option's tracker changes that fail are reported in the inbox, saying
+// what to do by hand, and not on the ticket.
 func TestAFailingDecisionActionIsReportedOnce(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -215,10 +228,12 @@ func TestAFailingDecisionActionIsReportedOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if why := applyErrorOf(t, r, d.ID); !strings.Contains(why, "by hand") {
+		t.Errorf("apply error = %q, want it to say what to do by hand", why)
+	}
 	r.tracker.mu.Lock()
 	defer r.tracker.mu.Unlock()
-	got := failedComments(r.tracker.comments["XY-4082"])
-	if len(got) != 1 || !strings.Contains(got[0], "by hand") {
-		t.Errorf("comments = %q, want one report saying what to do by hand", got)
+	if cs := r.tracker.comments["XY-4082"]; len(cs) != 0 {
+		t.Errorf("comments = %q, want none", cs)
 	}
 }

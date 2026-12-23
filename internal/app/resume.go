@@ -31,10 +31,9 @@ type resumeAsked struct {
 }
 
 // ticketQueue is what a resume needs of the tracker: the move back to the
-// ready status, and the comment saying who asked. Every tracker is one.
+// ready status. Every tracker is one.
 type ticketQueue interface {
 	MoveTo(ctx context.Context, key, target string) error
-	Comment(ctx context.Context, key, body string) error
 }
 
 // resumeKinds are the events that say why a ticket is held and what it
@@ -109,7 +108,6 @@ func (b *backend) resume(ctx context.Context, ref api.RunRef, key string, o api.
 			res.Replan = "afm could not start a run of it: " + err.Error()
 		}
 	}
-	b.commentResume(ctx, q, res)
 	return res, nil
 }
 
@@ -215,33 +213,6 @@ func (b *backend) recordResume(ctx context.Context, q ticketQueue, status string
 // reaches here.
 func newPlanIn(r store.Run, o api.ResumeOptions) bool {
 	return o.Replan && r.State == store.RunRunning
-}
-
-// commentResume says on the ticket who resumed it, and what builds it
-// next. A comment that fails is not worth undoing the resume for.
-func (b *backend) commentResume(ctx context.Context, q ticketQueue, res api.ResumeResult) {
-	text := fmt.Sprintf("%s resumed this ticket; the next afm run picks it up.", res.By)
-	switch {
-	case res.Rerun != 0:
-		text = fmt.Sprintf("%s resumed this ticket; afm started run %d to build it again on run %d's approved plan.", res.By, res.Rerun, res.RunID)
-	case res.Replan != "":
-		text = fmt.Sprintf("%s resumed this ticket; it waits for the next afm plan, since %s.", res.By, res.Replan)
-	}
-	if res.Next != "" {
-		text += "\n\nWhat afm does: " + res.Next + "."
-	}
-	if res.Note != "" {
-		text += "\n\nNote for its builder: " + res.Note
-	}
-	if res.Waived != "" {
-		text += "\n\n" + res.Waived
-	}
-	if res.Answered != "" {
-		text += "\n\n" + res.Answered
-	}
-	if err := q.Comment(ctx, res.Ticket, text); err != nil {
-		b.cfg.Log.Warn("comment on the resumed ticket", "ticket", res.Ticket, "err", err)
-	}
 }
 
 // heldTicket finds the ticket a resume names, which must be held or

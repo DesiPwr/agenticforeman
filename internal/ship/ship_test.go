@@ -495,8 +495,8 @@ func TestMergeMovesTicketToDoneWithinOnePoll(t *testing.T) {
 	if want := []string{"DEV-27>Done"}; !slices.Equal(tr.moves, want) {
 		t.Errorf("moves = %v, want %v", tr.moves, want)
 	}
-	if len(tr.comments) != 1 || !strings.Contains(tr.comments[0], "abc123") {
-		t.Errorf("comments = %v, want one naming the merge commit", tr.comments)
+	if len(tr.comments) != 1 || !strings.HasSuffix(tr.comments[0], "Merged: https://github.com/o/r/pull/11") {
+		t.Errorf("comments = %v, want one naming the pull request and no commit", tr.comments)
 	}
 }
 
@@ -603,7 +603,7 @@ func TestFinishMergeMovesOrFindsItDone(t *testing.T) {
 	if err := p.FinishMerge(context.Background(), u); err != nil {
 		t.Fatalf("FinishMerge: %v", err)
 	}
-	if !slices.Equal(tr.moves, []string{"DEV-4>Done"}) || len(tr.comments) != 1 || !strings.Contains(tr.comments[0], "ghi") {
+	if !slices.Equal(tr.moves, []string{"DEV-4>Done"}) || len(tr.comments) != 1 || !strings.HasSuffix(tr.comments[0], "Merged: "+u.URL) {
 		t.Errorf("moves %v, comments %v; want DEV-4 moved to Done with a comment naming its merge", tr.moves, tr.comments)
 	}
 	tries := tr.tries

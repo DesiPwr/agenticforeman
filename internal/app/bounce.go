@@ -23,8 +23,8 @@ const EventQABounced = "qa_bounced"
 const mergedPrefix = "Merged: "
 
 // bounceTracker is what a QA bounce needs of the tracker: tickets'
-// statuses, read many at once, a ticket's comments, the move back to
-// ready and a comment. A tracker that cannot read comments cannot bounce.
+// statuses, read many at once, a ticket's comments and the move back to
+// ready. A tracker that cannot read comments cannot bounce.
 type bounceTracker interface {
 	ticketMover
 	readyLister
@@ -220,9 +220,6 @@ func (b *backend) bounce(ctx context.Context, tr bounceTracker, d done, status s
 		return err //nolint:wrapcheck // store errors say what failed
 	}
 	ev.ToRun, ev.Waits = b.bounceTo(ctx, d, ev.By)
-	if err := tr.Comment(ctx, key, pickedUp(status, len(said), ev.ToRun)); err != nil {
-		b.cfg.Log.Warn("comment on the bounced ticket", "ticket", key, "err", err)
-	}
 	body, err := json.Marshal(ev)
 	if err != nil {
 		return fmt.Errorf("record the bounce: %w", err)
@@ -320,20 +317,4 @@ func bounceNote(said []bounceComment) string {
 		parts = append(parts, c.Author+": "+c.Body)
 	}
 	return strings.Join(parts, "\n\n")
-}
-
-func pickedUp(status string, comments int, toRun int64) string {
-	what := "with no comments, so its builder checks every criterion again"
-	switch comments {
-	case 0:
-	case 1:
-		what = "with the tester's comment as its builder's instruction"
-	default:
-		what = fmt.Sprintf("with the tester's %d comments as its builder's instruction", comments)
-	}
-	who := "The next afm run"
-	if toRun != 0 {
-		who = fmt.Sprintf("afm run %d", toRun)
-	}
-	return fmt.Sprintf("This ticket moved to %s; afm picked it up. %s builds it again, %s, on a new branch and pull request.", status, who, what)
 }

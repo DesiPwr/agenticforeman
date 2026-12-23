@@ -297,8 +297,7 @@ func (m *merges) moveDone(ctx context.Context, t store.Ticket, pr github.MergedP
 		}
 		return fmt.Errorf("move it to %s: %w", done, err)
 	}
-	msg := fmt.Sprintf("Merged: %s as %s, outside afm while the ticket was %s.", pr.URL, pr.MergeCommit, t.State)
-	if err := m.mover.Comment(ctx, t.Key, msg); err != nil {
+	if err := m.mover.Comment(ctx, t.Key, mergedPrefix+pr.URL); err != nil {
 		return fmt.Errorf("comment on the merge: %w", err)
 	}
 	return nil

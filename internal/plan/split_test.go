@@ -128,8 +128,8 @@ func TestASplitIsFiledThroughTheTracker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(comments) != 1 || !strings.Contains(comments[0].Body, "FLEET-2") || !strings.Contains(comments[0].Body, "o/api:fleet-api") {
-		t.Errorf("FLEET-1 comments = %+v, want one naming the parts and the contract", comments)
+	if len(comments) != 1 || !strings.Contains(comments[0].Body, "FLEET-2") || !strings.Contains(comments[0].Body, "FLEET-3") {
+		t.Errorf("FLEET-1 comments = %+v, want one naming the parts", comments)
 	}
 }
 

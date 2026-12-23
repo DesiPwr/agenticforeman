@@ -2,6 +2,8 @@ package scheduler
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/DesiPwr/agenticforeman/internal/decision"
@@ -52,6 +54,12 @@ func TestAParkFromAnEarlierRunsDecisionDoesNotApplyInANewRun(t *testing.T) {
 	if steps := r.applySteps(t, "DEV-1"); steps[StepParked].Decision != 0 || steps[StepResumed].Decision != d.ID {
 		t.Errorf("DEV-1 steps = %+v, want it resumed, not parked, by decision %d", steps, d.ID)
 	}
+	// The person chose a park, so the timeline says why there is none.
+	why := fmt.Sprintf("a park does not follow it into run %d", r.runID)
+	if st := r.applySteps(t, "DEV-1")[StepNotParked]; st.Decision != d.ID || !strings.Contains(st.Detail, why) {
+		t.Errorf("not parked step = %+v, want it saying %q", st, why)
+	}
+	wantNoNotes(t, r, "DEV-1")
 	r.personMerges(t, "DEV-1")
 	if err := finish(t, done); err != nil {
 		t.Fatalf("Run: %v", err)

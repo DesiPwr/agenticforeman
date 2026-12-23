@@ -60,12 +60,9 @@ func handFiled(ctx context.Context, g ticketGetter, d store.PersonDecision, act 
 	return "", fmt.Errorf("the note says %s was filed, but none of them has the criteria %s", strings.Join(named, ", "), quoted(act.Criteria))
 }
 
-// reportFailedActions says on each of d's tickets, once, that the chosen
-// option's tracker changes failed and what to do by hand.
-func (s *Scheduler) reportFailedActions(ctx context.Context, d store.PersonDecision, err error) {
-	if d.ApplyError == unappliedWhy(d, err) {
-		return
-	}
+// actionsByHand says how a person makes the chosen option's tracker changes
+// themselves, and how to answer the decision once they have.
+func (s *Scheduler) actionsByHand(ctx context.Context, d store.PersonDecision) string {
 	var todo []string
 	note := ""
 	for i, act := range d.Actions {
@@ -81,10 +78,8 @@ func (s *Scheduler) reportFailedActions(ctx context.Context, d store.PersonDecis
 			note = ` with the note "filed KEY", KEY being the ticket you filed (one "filed KEY" for each)`
 		}
 	}
-	for _, key := range d.Tickets {
-		s.comment(ctx, key, fmt.Sprintf("afm could not apply decision %d's tracker changes: %v.\n\nThe decision is open again in afm's inbox, and afm does not try it again until it is answered. "+
-			"To do it by hand instead: %s. Then answer option %d again%s: afm sees what is done and carries on.", d.ID, err, strings.Join(todo, "; "), d.Answer, note))
-	}
+	return fmt.Sprintf("To do it by hand instead: %s. Then answer option %d again%s: afm sees what is done and carries on.",
+		strings.Join(todo, "; "), d.Answer, note)
 }
 
 // actionByHand says how a person makes one action's changes; filed is the

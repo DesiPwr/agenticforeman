@@ -113,9 +113,9 @@ func TestAPersonsStepIsFiledButDoesNotJoinTheRun(t *testing.T) {
 	}
 	cs := read("XY-4079").Comments
 	if !slices.ContainsFunc(cs, func(c string) bool {
-		return strings.Contains(c, filed) && strings.Contains(c, "does not join this run") && strings.Contains(c, "person")
+		return strings.HasPrefix(c, "afm filed "+filed)
 	}) {
-		t.Errorf("XY-4079 comments = %q, want one saying %s is a person's step out of the run", cs, filed)
+		t.Errorf("XY-4079 comments = %q, want one saying %s was filed", cs, filed)
 	}
 	if !slices.Contains(read("XY-4079").Blocks, filed) {
 		t.Errorf("XY-4079 blocks %q, want %s, which runs after it", read("XY-4079").Blocks, filed)

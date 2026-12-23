@@ -335,11 +335,11 @@ func checkHeldForAPerson(t *testing.T, r *rig, why string) {
 	if got := r.ticket(t, "DEV-2").State; got != StateHeld {
 		t.Errorf("DEV-2 = %q, want held", got)
 	}
-	cs := r.tracker.commentsOn("DEV-2")
-	if len(cs) != 1 || !strings.Contains(cs[0], "DEV-1 "+why) ||
-		!strings.Contains(cs[0], "no frozen contract") || !strings.Contains(cs[0], "api") {
-		t.Errorf("comments on DEV-2 = %q, want one saying api has no frozen contract and DEV-1 %s", cs, why)
+	said := r.saidAll(t, "DEV-2")
+	if !strings.Contains(said, "DEV-1 "+why) || !strings.Contains(said, "no frozen contract") || !strings.Contains(said, "api") {
+		t.Errorf("DEV-2's timeline = %q, want api with no frozen contract and DEV-1 %s", said, why)
 	}
+	wantNoNotes(t, r, "DEV-2")
 }
 
 func TestProducerOfAFrozenContractIsNotAskedToProposeIt(t *testing.T) {
@@ -443,8 +443,8 @@ func TestConsumerThatAlsoProducesIsNotItsOwnProducer(t *testing.T) {
 		t.Errorf("%d builds, want only DEV-1", len(r.builder.starts))
 	}
 	checkHeldForAPerson(t, r, "had its pull request closed unmerged")
-	if cs := r.tracker.commentsOn("DEV-2"); len(cs) == 1 && strings.Contains(cs[0], "DEV-2") {
-		t.Errorf("comment names DEV-2 as its own producer: %q", cs[0])
+	if said := r.saidAll(t, "DEV-2"); strings.Contains(said, "DEV-2 had its pull request") {
+		t.Errorf("timeline names DEV-2 as its own producer: %q", said)
 	}
 }
 

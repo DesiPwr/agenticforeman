@@ -102,8 +102,8 @@ func waitJudged(t *testing.T, r *rig, want string, ok func([]JudgedBody) bool) {
 
 // A criterion moved between two tickets of one epic, changing no
 // requirement clause, is applied by afm without a person: the architect
-// judged it, afm answered it, recorded why on the ticket and in the run's
-// events, and the ticket built on its new criteria.
+// judged it, afm answered it, recorded why in the run's events, and the
+// ticket built on its new criteria.
 func TestAMoveInOneEpicIsAppliedWithoutAPerson(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -127,12 +127,6 @@ func TestAMoveInOneEpicIsAppliedWithoutAPerson(t *testing.T) {
 		return len(got) == 1 && got[0].Applied && got[0].Ticket == "XY-4073" && strings.Contains(got[0].Reason, "same epic") &&
 			strings.Contains(got[0].Reason, "belongs there")
 	})
-	cs := r.tracker.commentsOn("XY-4073")
-	if !slices.ContainsFunc(cs, func(c string) bool {
-		return strings.Contains(c, "without asking a person") && strings.Contains(c, "belongs there")
-	}) {
-		t.Errorf("comments on XY-4073 = %q, want the reason afm applied it itself", cs)
-	}
 }
 
 // A request the architect finds changes a requirement clause, or one that

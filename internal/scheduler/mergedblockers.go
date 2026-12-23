@@ -113,8 +113,7 @@ func (s *Scheduler) moveBlockerDone(ctx context.Context, pr BlockerPR) {
 		s.log.Warn("move a blocker merged on GitHub to done", "blocker", pr.Key, "status", done, "err", err)
 		return
 	}
-	msg := fmt.Sprintf("Merged: %s as %s. afm found it merged on GitHub while the tracker had it not done.", pr.URL, pr.MergeCommit)
-	if err := s.d.Tracker.Comment(ctx, pr.Key, msg); err != nil {
+	if err := s.d.Tracker.Comment(ctx, pr.Key, "Merged: "+pr.URL); err != nil {
 		s.log.Warn("comment on a blocker merged on GitHub", "blocker", pr.Key, "err", err)
 	}
 }

@@ -94,18 +94,6 @@ func TestADecisionActionMovesALinkedCriterion(t *testing.T) {
 	}
 }
 
-// onlyReport is the one report of a failed action on XY-4076.
-func onlyReport(t *testing.T, r *rig) string {
-	t.Helper()
-	r.tracker.mu.Lock()
-	defer r.tracker.mu.Unlock()
-	got := failedComments(r.tracker.comments["XY-4076"])
-	if len(got) != 1 {
-		t.Fatalf("comments = %q, want one report", got)
-	}
-	return got[0]
-}
-
 const withoutExport = "Exports.\n\n## Acceptance criteria\n\n* A chargeback is recorded\n"
 
 // fileByHand does what the report asks: files XY-9001 with the linked
@@ -131,8 +119,8 @@ func TestAFilingActionMadeByHandAsReported(t *testing.T) {
 			if applyWith(t, r, s, id, "") {
 				t.Fatal("applied though the ticket could not be filed")
 			}
-			if got := onlyReport(t, r); !strings.Contains(got, `"filed KEY"`) {
-				t.Fatalf("comment = %q, want it to say to answer with the note \"filed KEY\"", got)
+			if got := applyErrorOf(t, r, id); !strings.Contains(got, `"filed KEY"`) {
+				t.Fatalf("apply error = %q, want it to say to answer with the note \"filed KEY\"", got)
 			}
 			fileByHand(at, from)
 			if !applyWith(t, r, s, id, "filed XY-9001.") {
@@ -171,8 +159,8 @@ func TestAFiledActionThatFailedLaterIsFinishedByHand(t *testing.T) {
 	if applyWith(t, r, s, id, "") {
 		t.Fatal("applied though the source could not be edited")
 	}
-	if got := onlyReport(t, r); !strings.Contains(got, "XY-4541") || strings.Contains(got, "file a ticket") {
-		t.Fatalf("comment = %q, want it to name XY-4541 and not ask for another", got)
+	if got := applyErrorOf(t, r, id); !strings.Contains(got, "XY-4541") || strings.Contains(got, "file a ticket") {
+		t.Fatalf("apply error = %q, want it to name XY-4541 and not ask for another", got)
 	}
 	at.dmu.Lock()
 	at.desc["XY-4076"] = withoutExport

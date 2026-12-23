@@ -98,7 +98,7 @@ func TestAnUnreachableServerHoldsTicketsOnOneItemAndItsAnswerRetriesThem(t *test
 	if len(a.stallsSeen()) != 0 {
 		t.Errorf("the architect was asked about %d stalls, want none", len(a.stallsSeen()))
 	}
-	if c := strings.Join(r.tracker.commentsOn("DEV-1"), "\n"); !strings.Contains(c, "staging") {
+	if c := r.saidAll(t, "DEV-1"); !strings.Contains(c, "staging") {
 		t.Errorf("DEV-1's comments = %q, want the hold naming the server", c)
 	}
 	evs, err := r.store.ListSubjectEvents(ctx, r.runID, "DEV-1", EventStallHeld)

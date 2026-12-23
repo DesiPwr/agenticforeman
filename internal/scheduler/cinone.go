@@ -104,8 +104,6 @@ func (s *Scheduler) holdNoChecks(ctx context.Context, l *loop, key, reason strin
 	w := l.waiting[key]
 	delete(l.waiting, key)
 	s.save(ctx, store.Ticket{Key: key, State: StateHeld, Waits: CINoChecksHold, Branch: w.sb.Branch, PR: w.pr, Attempts: max(w.attempt, 1)})
-	s.comment(ctx, key, fmt.Sprintf("afm is holding this ticket: %s.\n\nCI does not pass on its own here: %s. "+
-		"Merge it yourself, or allow a repo without CI in the pack or project.", CINoChecksHold, reason))
 	s.log.Warn("the repo reports no checks; held", "ticket", key, "pr", w.pr, "reason", reason)
 }
 

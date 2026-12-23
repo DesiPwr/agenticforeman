@@ -138,12 +138,11 @@ func (s *Scheduler) judgedRequest(ctx context.Context, d store.PersonDecision, r
 		b.Applied, b.Reason = true, fmt.Sprintf("%s: %s", why, j.Reason)
 		s.recordEvent(ctx, r.Ticket, EventRequestJudged, b)
 		// No note: a note is read into edits, and the request is applied
-		// exactly as asked. The reason is kept on the ticket and the event.
+		// exactly as asked. The reason is kept on the event.
 		if _, err := decision.Answer(ctx, s.d.Decisions, d.ID, fmt.Sprint(decision.RequestApply), "", ArchitectBy, decision.ViaAfm); err != nil {
 			s.log.Warn("apply a ticket request the architect judged", "decision", d.ID, "err", err)
 			return
 		}
-		s.comment(ctx, r.Ticket, fmt.Sprintf("afm applies this ticket's request to %s without asking a person: %s.", r.What(), b.Reason))
 		return
 	}
 	b.Reason = fmt.Sprintf("the architect recommends option %d (%s): %s. %s.", j.Recommended, d.Options[j.Recommended-1], j.Reason, upper(why))

@@ -89,8 +89,7 @@ func (s *Scheduler) waitOnRequest(ctx context.Context, l *loop, r result) {
 	l.requestWaits[r.key] = w
 	why := s.requestWaitText(ctx, w)
 	s.save(ctx, store.Ticket{Key: r.key, State: StateHeld, Waits: why, Branch: w.sb.Branch, PR: w.pr, Attempts: max(w.attempt, 1)})
-	s.comment(ctx, r.key, fmt.Sprintf("afm is not failing this ticket on the criterion its builder asked to move: %s\n\n%s", why, r.err))
-	s.log.Info("waits on its ticket request", "ticket", r.key, "decisions", w.waits)
+	s.log.Info("waits on its ticket request, not failed on the criterion it asked to move", "ticket", r.key, "decisions", w.waits, "gate", r.err)
 }
 
 // applyRequests carries out each answered ticket request, in conductor
@@ -138,15 +137,14 @@ func (s *Scheduler) applyAnswered(ctx context.Context, l *loop, d store.PersonDe
 	if r.Criterion != "" && l.inflight[r.Ticket] {
 		return
 	}
-	filed, ok := s.changeTracker(ctx, l, d, r)
-	if !ok {
+	if !s.changeTracker(ctx, l, d, r) {
 		return
 	}
 	if err := s.d.Decisions.MarkPersonDecisionApplied(ctx, d.ID); err != nil {
 		s.log.Warn("mark the ticket request applied", "decision", d.ID, "err", err)
 		return
 	}
-	s.applyRequest(ctx, l, d, r, filed)
+	s.applyRequest(ctx, l, d, r)
 }
 
 // changeTracker makes an applied request's tracker changes: the ticket it
@@ -155,9 +153,9 @@ func (s *Scheduler) applyAnswered(ctx context.Context, l *loop, d store.PersonDe
 // an earlier try already moved it. It reports false when the request is not
 // applied yet: its filing waits for the next poll, or a failure reopened
 // it.
-func (s *Scheduler) changeTracker(ctx context.Context, l *loop, d store.PersonDecision, r decision.Request) (string, bool) {
+func (s *Scheduler) changeTracker(ctx context.Context, l *loop, d store.PersonDecision, r decision.Request) bool {
 	if d.Answer != decision.RequestApply {
-		return "", true
+		return true
 	}
 	moves := r.Criterion != "" && !s.requestMoved(ctx, d.ID)
 	byHand := false
@@ -165,7 +163,7 @@ func (s *Scheduler) changeTracker(ctx context.Context, l *loop, d store.PersonDe
 		var err error
 		if r, byHand, err = s.checkMovable(ctx, d, r); err != nil {
 			s.failRequest(ctx, d, r, err)
-			return "", false
+			return false
 		}
 	}
 	filed := ""
@@ -173,14 +171,11 @@ func (s *Scheduler) changeTracker(ctx context.Context, l *loop, d store.PersonDe
 		var err error
 		if filed, err = s.fileRequested(ctx, d, r); err != nil {
 			s.filingFailed(ctx, l, d, r, err)
-			return "", false
+			return false
 		}
 		delete(l.filingFails, d.ID)
 	}
-	if moves && !s.moved(ctx, d, r, filed, byHand) {
-		return "", false
-	}
-	return filed, true
+	return !moves || s.moved(ctx, d, r, filed, byHand)
 }
 
 // maxFilingTries is how many polls in a row a requested ticket's filing is
@@ -232,10 +227,9 @@ func requestNamed(d store.PersonDecision) string {
 }
 
 // applyRequest carries out the rest of the answer, its tracker changes
-// made; filed is the ticket applying it filed, if any. Only a ticket the
-// request held, one whose criterion it moves, resumes: a follow-up leaves
-// its requester as it is.
-func (s *Scheduler) applyRequest(ctx context.Context, l *loop, d store.PersonDecision, r decision.Request, filed string) {
+// made. Only a ticket the request held, one whose criterion it moves,
+// resumes: a follow-up leaves its requester as it is.
+func (s *Scheduler) applyRequest(ctx context.Context, l *loop, d store.PersonDecision, r decision.Request) {
 	named := requestNamed(d)
 	held := slices.Contains(d.Hold, r.Ticket)
 	switch d.Answer {
@@ -249,26 +243,24 @@ func (s *Scheduler) applyRequest(ctx context.Context, l *loop, d store.PersonDec
 			s.resumeOnRequest(ctx, l, r.Ticket, fmt.Sprintf("%s applied your %s. Your ticket's Acceptance criteria now read:\n\n%s",
 				who, named, s.criteriaOf(ctx, r.Ticket)), d)
 		}
-		s.closeQuestion(ctx, d, r.Ticket, cmp.Or(filed, r.Ticket))
+		s.closeQuestion(ctx, d, r.Ticket)
 	case decision.RequestReject:
 		s.requestStep(ctx, d, r.Ticket, StepRequest, "Rejected: "+r.What()+".", "")
 		if !held {
-			s.comment(ctx, r.Ticket, fmt.Sprintf("afm rejected this ticket's %s: no ticket is filed.", named))
 			s.tellExistingTicket(ctx, d, r)
-			s.closeQuestion(ctx, d, r.Ticket, "rejected, nothing filed")
+			s.closeQuestion(ctx, d, r.Ticket)
 			return
 		}
-		s.comment(ctx, r.Ticket, fmt.Sprintf("afm rejected this ticket's %s: it keeps the criterion %q.", named, r.Criterion))
 		prompt := fmt.Sprintf("A person rejected your %s. Your ticket keeps the criterion %q: build it.", named, r.Criterion)
 		if key := existingTicket(d, r); key != "" {
 			prompt += " " + citeKey(d, key)
 		}
 		s.resumeOnRequest(ctx, l, r.Ticket, prompt, d)
-		s.closeQuestion(ctx, d, r.Ticket, "rejected, "+r.Ticket+" keeps the criterion")
+		s.closeQuestion(ctx, d, r.Ticket)
 	default:
 		for _, key := range d.Tickets {
-			s.comment(ctx, key, fmt.Sprintf("%s's builder asks to %s. %s\n\nA person chose to ask here: the tickets' owner decides it in the tracker, and afm holds %s until then.",
-				r.Ticket, r.What(), d.Reason, r.Ticket))
+			s.comment(ctx, key, fmt.Sprintf("%s's builder asks to %s. Please decide this here; %s waits until then.",
+				r.Ticket, r.What(), r.Ticket))
 		}
 		s.holdOnRequest(ctx, l, r.Ticket, "its ticket request was put to the tickets' owner in the tracker: "+r.What())
 	}
@@ -290,10 +282,9 @@ func (s *Scheduler) fileRequested(ctx context.Context, d store.PersonDecision, r
 	if key := s.requestFiled(ctx, d.ID); key != "" {
 		return key, nil
 	}
-	named := requestNamed(d)
 	c, ok := s.d.Tracker.(creator)
 	if !ok {
-		s.comment(ctx, r.Ticket, fmt.Sprintf("The tracker cannot file tickets, so a person must file %q for this ticket's %s.", r.Summary, named))
+		s.comment(ctx, r.Ticket, fmt.Sprintf("Please file a ticket titled %q as a follow-up of this one, because afm cannot file tickets in this tracker.", r.Summary))
 		return "", nil
 	}
 	nt := tracker.NewTicket{Team: s.cfg.Query.Team, Project: s.cfg.Query.Project, Title: r.Summary, Description: requestedDescription(r)}
@@ -314,7 +305,7 @@ func (s *Scheduler) fileRequested(ctx context.Context, d store.PersonDecision, r
 	if err != nil {
 		s.log.Warn("a requested ticket reads back other than filed; it is kept", "ticket", t.Key, "err", err)
 	}
-	outside := s.addFiled(ctx, d, r, t.Key)
+	s.addFiled(ctx, d, r, t.Key)
 	var errs []error
 	for _, b := range r.Blocks {
 		// A split's link to its source is made once, when its criterion moves.
@@ -331,7 +322,7 @@ func (s *Scheduler) fileRequested(ctx context.Context, d store.PersonDecision, r
 	if err := errors.Join(errs...); err != nil {
 		s.log.Warn("link a requested ticket", "ticket", t.Key, "err", err)
 	}
-	s.comment(ctx, r.Ticket, fmt.Sprintf("afm filed %s, %q, as a follow-up of this ticket, for its %s.%s", t.Key, r.Summary, named, outside))
+	s.comment(ctx, r.Ticket, fmt.Sprintf("afm filed %s, %q, as a follow-up of this ticket.", t.Key, r.Summary))
 	return t.Key, nil
 }
 
@@ -339,22 +330,19 @@ func (s *Scheduler) fileRequested(ctx context.Context, d store.PersonDecision, r
 // It joins the run as a ticket added by hand does, recorded
 // before the filing step, which a later try reads as done. One for a repo
 // the run does not hold stays out of it, in the ready state, and a step of
-// d says which repo it needs: that sentence is returned, with a
-// leading space, for the requester's comment; "" when it joins. A
-// person's step never joins, and a step of d says so too.
-func (s *Scheduler) addFiled(ctx context.Context, d store.PersonDecision, r decision.Request, key string) string {
+// d says which repo it needs. A person's step never joins, and a step of d
+// records that too.
+func (s *Scheduler) addFiled(ctx context.Context, d store.PersonDecision, r decision.Request, key string) {
 	step, why := s.staysOut(r)
 	if step == "" {
 		s.appendEvent(ctx, store.Event{Kind: EventTicketAdded, Subject: key, Body: requestAdder + strconv.FormatInt(d.ID, 10)})
 	}
 	s.requestStep(ctx, d, r.Ticket, StepFiled, fmt.Sprintf("Filed %s, %q, as its follow-up.", key, r.Summary), key)
 	if step == "" {
-		return ""
+		return
 	}
-	outside := fmt.Sprintf("%s does not join this run: %s.", key, why)
-	s.requestStep(ctx, d, r.Ticket, step, outside, key)
+	s.requestStep(ctx, d, r.Ticket, step, fmt.Sprintf("%s does not join this run: %s.", key, why), key)
 	s.log.Info("a requested ticket does not join the run", "ticket", key, "why", why)
-	return " " + outside
 }
 
 // staysOut is the step saying r's ticket stays out of the run, and why: a
@@ -439,15 +427,13 @@ func (s *Scheduler) requestStep(ctx context.Context, d store.PersonDecision, key
 }
 
 // closeQuestion closes the request's question ticket once its answer is
-// applied: the answer and what applying it did as a comment, the blocking
-// link an older afm made from it unlinked, and the ticket moved to done.
+// applied: the blocking link an older afm made from it unlinked, and the
+// ticket moved to done.
 // Each step that fails is logged and the rest still run.
-func (s *Scheduler) closeQuestion(ctx context.Context, d store.PersonDecision, requester, applied string) {
+func (s *Scheduler) closeQuestion(ctx context.Context, d store.PersonDecision, requester string) {
 	if d.TrackerKey == "" {
 		return
 	}
-	text := fmt.Sprintf("%s %d, %s (%s chose it).\n\nApplied: %s", tracker.AnswerPrefix, d.Answer, d.Options[d.Answer-1], d.AnsweredBy, applied)
-	s.comment(ctx, d.TrackerKey, text)
 	s.unblockBy(ctx, d)
 	if s.cfg.DoneState == "" {
 		s.log.Warn("no done state, so the question ticket stays where it is", "question", d.TrackerKey)
@@ -540,9 +526,8 @@ func (s *Scheduler) endRequestWait(ctx context.Context, key string, w *requestWa
 	j := &job{s: s, t: w.t, sb: w.sb, session: w.session, pr: w.pr, attempt: w.attempt}
 	_, kept := j.keep(ctx)
 	s.save(ctx, store.Ticket{Key: key, State: state, Waits: why, Branch: w.sb.Branch, PR: w.pr, Attempts: max(w.attempt, 1)})
-	s.comment(ctx, key, fmt.Sprintf("afm is holding this ticket for a person: %s\n\nWork is kept: %s.", why, kept))
 	s.endLeases(ctx, key)
-	s.log.Info("held after its ticket request", "ticket", key, "reason", why)
+	s.log.Info("held after its ticket request", "ticket", key, "reason", why, "kept", kept)
 }
 
 // launchRequestResumes resumes each waiting ticket whose requests are all

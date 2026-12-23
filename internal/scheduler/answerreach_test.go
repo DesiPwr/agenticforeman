@@ -88,10 +88,7 @@ func TestAnAnswerReachesTheRunningBuildersInbox(t *testing.T) {
 	if err := finish(t, done); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	cs := r.tracker.commentsOn("DEV-382")
-	if !slices.ContainsFunc(cs, func(c string) bool { return strings.HasPrefix(c, "Applied:") && strings.Contains(c, ciLogsNote) }) {
-		t.Errorf("comments = %q, want the answer and note recorded on the ticket", cs)
-	}
+	wantNoNotes(t, r, "DEV-382")
 }
 
 // A decision answered when its ticket's builder is not running starts the
@@ -173,7 +170,7 @@ func TestABlockedReportWithAWaitingAnswerIsNotAStall(t *testing.T) {
 	if tk := r.ticket(t, "DEV-382"); tk.State != StateDone {
 		t.Errorf("DEV-382 = %q, want done: a blocked report with a waiting answer is not a stall", tk.State)
 	}
-	if cs := r.tracker.commentsOn("DEV-382"); slices.ContainsFunc(cs, func(c string) bool { return strings.Contains(c, "the store has no query") }) {
-		t.Errorf("comments = %q, want no stall for the blocked report", cs)
+	if evs, err := r.store.ListSubjectEvents(ctx, r.runID, "DEV-382", StallEventKinds...); err != nil || len(evs) != 0 {
+		t.Errorf("stall events = %+v, %v; want none for the blocked report", evs, err)
 	}
 }

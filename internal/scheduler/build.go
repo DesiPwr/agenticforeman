@@ -727,8 +727,7 @@ func (j *job) stall(ctx context.Context, cause error) *stalled {
 		j.pauseForUsage(ctx, cause, kept)
 	} else {
 		j.saveState(ctx, StateStalled, j.pr)
-		j.comment(ctx, fmt.Sprintf("afm stalled this ticket: %v\n\nWork is kept: %s.", cause, kept))
-		j.s.log.Warn("stalled", "ticket", j.t.Key, "err", cause)
+		j.s.log.Warn("stalled", "ticket", j.t.Key, "err", cause, "kept", kept)
 	}
 	st := &stalled{t: j.t, sb: j.sb, pr: j.pr, attempt: j.attempts(), cause: cause, ref: ref, kept: kept,
 		session: j.session, tip: j.tip, servers: unreachableServers(seen), skips: gateSkips(cause),
@@ -768,12 +767,5 @@ func (j *job) interrupt(ctx context.Context, cause error) {
 	if err := j.s.moveTo(ctx, j.t.Key, j.s.cfg.Query.State); err != nil {
 		j.s.log.Warn("return to ready", "ticket", j.t.Key, "err", err)
 	}
-	j.comment(ctx, fmt.Sprintf("afm stopped before finishing this ticket: %v\n\nWork is kept: %s.", cause, kept))
-	j.s.log.Warn("interrupted", "ticket", j.t.Key, "err", cause)
-}
-
-func (j *job) comment(ctx context.Context, body string) {
-	if err := j.s.d.Tracker.Comment(context.WithoutCancel(ctx), j.t.Key, body); err != nil {
-		j.s.log.Warn("comment", "ticket", j.t.Key, "err", err)
-	}
+	j.s.log.Warn("interrupted", "ticket", j.t.Key, "err", cause, "kept", kept)
 }

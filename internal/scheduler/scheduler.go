@@ -1479,7 +1479,7 @@ func (s *Scheduler) collect(ctx context.Context, l *loop, r result) {
 		return
 	}
 	delete(l.inflight, r.key)
-	s.collectMoved(ctx, l, &r, l.onWorker[r.key])
+	s.collectMoved(ctx, l, &r)
 	delete(l.onWorker, r.key)
 	delete(l.roundOn, r.key)
 	l.stopped(r.key)

@@ -86,7 +86,7 @@ func TestAHookThatKeepsRefusingStallsAfterTheFixRounds(t *testing.T) {
 	if got := r.published(); got != 0 {
 		t.Errorf("publishes = %d, want none", got)
 	}
-	if c := strings.Join(r.tracker.commentsOn("DEV-1"), "\n"); !strings.Contains(c, "pre-push: blocked") {
+	if c := r.saidAll(t, "DEV-1"); !strings.Contains(c, "pre-push: blocked") {
 		t.Errorf("comments = %q, want the stall to say what the hook found", c)
 	}
 }
@@ -107,7 +107,7 @@ func TestAPushThatFailsForAnythingElseStillStalls(t *testing.T) {
 	if got := len(r.resumes()); got != 0 {
 		t.Errorf("resumes = %d, want no fix round", got)
 	}
-	if c := strings.Join(r.tracker.commentsOn("DEV-1"), "\n"); !strings.Contains(c, "ENOTFOUND") {
+	if c := r.saidAll(t, "DEV-1"); !strings.Contains(c, "ENOTFOUND") {
 		t.Errorf("comments = %q, want the stall to give the reason", c)
 	}
 }

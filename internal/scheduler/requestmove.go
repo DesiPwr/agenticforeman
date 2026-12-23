@@ -128,11 +128,10 @@ func quoting(r decision.Request, criterion string) decision.Request {
 // step is recorded on its ticket, and a failure names what was done
 // before it.
 func (s *Scheduler) moveCriterion(ctx context.Context, d store.PersonDecision, r decision.Request, filed string, byHand bool) error {
-	named := requestNamed(d)
 	w := s.criteriaWriter()
 	if w == nil {
 		for _, key := range slices.Concat([]string{r.Ticket}, r.MoveTo) {
-			s.comment(ctx, key, fmt.Sprintf("A person applied %s's %s: %s.\n\nThe tracker cannot edit criteria, so a person must make this change.", r.Ticket, named, r.What()))
+			s.comment(ctx, key, fmt.Sprintf("Please %s, as decided for %s, because afm cannot edit criteria in this tracker.", r.What(), r.Ticket))
 		}
 		return nil
 	}
@@ -146,7 +145,7 @@ func (s *Scheduler) moveCriterion(ctx context.Context, d store.PersonDecision, r
 	if err != nil {
 		return movedSoFar(err, nil, r.Ticket)
 	}
-	m := &move{s: s, w: w, d: d, r: r, byHand: byHand, named: named, to: cmp.Or(strings.Join(r.MoveTo, ", "), filed)}
+	m := &move{s: s, w: w, d: d, r: r, byHand: byHand, to: cmp.Or(strings.Join(r.MoveTo, ", "), filed)}
 	if split {
 		m.done = append(m.done, "filed "+filed+" with it")
 		l := splitLinkOf(r, filed)
@@ -227,17 +226,16 @@ func movedSoFar(err error, done []string, source string) error {
 }
 
 // failRequest reports a ticket request whose tracker changes failed: a
-// step and a comment on its ticket saying why, what was done and what to do
-// by hand, and the decision open again for its person, so its ticket stays
-// held. Answering it again tries once more: what was done is not done
-// twice. One that fails as it did last time is not reported again.
+// step on its ticket saying why and what was done, and the decision open
+// again for its person with what to do by hand, so its ticket stays held.
+// Answering it again tries once more: what was done is not done twice. One
+// that fails as it did last time is not reported again.
 func (s *Scheduler) failRequest(ctx context.Context, d store.PersonDecision, r decision.Request, err error) {
-	if d.ApplyError != unappliedWhy(d, err) {
+	hand := s.byHand(ctx, d, r)
+	if d.ApplyError != unappliedWhy(d, err, hand) {
 		s.requestStep(ctx, d, r.Ticket, StepCriteriaFailed, fmt.Sprintf("Could not %s: %v.", r.What(), err), "")
-		s.comment(ctx, r.Ticket, fmt.Sprintf("afm could not apply this ticket's %s: %v.\n\nThe decision is open again in afm's inbox; answer it once this is fixed. "+
-			"afm does not try it again until then.\n\n%s", requestNamed(d), err, s.byHand(ctx, d, r)))
 	}
-	s.reopenUnapplied(ctx, d, err)
+	s.reopenUnapplied(ctx, d, err, hand)
 }
 
 // byHand says how a person makes r's tracker changes themselves, and how
