@@ -35,6 +35,22 @@ var openWords = map[string]bool{
 	"something": true, "and": true, "or": true, "not": true, "also": true,
 }
 
+// genericWords say who did not run something, or how many or which of an
+// unnamed lot, so a subject made only of them names nothing.
+var genericWords = map[string]bool{
+	"some": true, "all": true, "any": true, "each": true, "every": true, "other": true, "these": true, "those": true,
+	"few": true, "several": true, "here": true, "following": true, "anything": true, "everything": true,
+	"nothing": true, "something": true, "what": true, "things": true, "why": true, "how": true, "where": true,
+	"which": true, "i": true, "we": true, "they": true, "you": true, "reviewer": true, "review": true,
+	"agent": true, "skill": true, "session": true, "gate": true, "check": true, "checks": true, "test": true,
+	"tests": true,
+}
+
+// namesSubject says whether a word of a subject names what did not run.
+func namesSubject(w string) bool {
+	return !genericWords[w] && !gapWords[w] && !strings.HasSuffix(w, "ly")
+}
+
 // namedSubject is the clause before a match when it names what could not
 // run, as in "the integration tests could not run", and empty otherwise.
 func namedSubject(before string) string {
@@ -48,6 +64,9 @@ func namedSubject(before string) string {
 		return ""
 	}
 	if last := words[len(words)-1]; openWords[last] || strings.HasSuffix(last, "ly") {
+		return ""
+	}
+	if !slices.ContainsFunc(rawWords(before), namesSubject) {
 		return ""
 	}
 	return strings.ReplaceAll(before, "**", "")

@@ -26,6 +26,10 @@ var (
 	negatedBefore = regexp.MustCompile(`(?i)\b(?:nothing|none(?:\s+of\s+(?:the\s+)?\w+)?|no\s+(?:checks?|tests?|builds?|commands?))\s+(?:(?:that|which)\s+)?(?:(?:i|we)\s+)?$`)
 	// noneAfter begins the words after a match that answers it with none.
 	noneAfter = regexp.MustCompile(`(?i)^[\s*_]*:[\s*_]*(?:none|n/a|nothing)[*_]*\s*(?:$|[.;,)(])`)
+	// noneAside answers it in brackets, as in "could not run (none)". It
+	// is matched on what follows "could not run", so a bracket after a name
+	// is not one.
+	noneAside = regexp.MustCompile(`(?i)^[\s*_:]*[(\[]\s*(?:none|n/a|nothing)\s*\.?[)\]][*_:]*\s*(?:$|[.;,])`)
 	// exception takes back a negation: "nothing I could not run except ...".
 	exception = regexp.MustCompile(`(?i)\b(?:except|but|besides|apart from|other than)\b`)
 	// endBold and endCode are a span that ends the text.
@@ -94,7 +98,8 @@ func sentence(s string) string {
 
 // negated says whether the words around a match say nothing was left out.
 func negated(before, match, after string) bool {
-	if noneAfter.MatchString(after) {
+	rest := (match + after)[len(couldNotRun):]
+	if noneAfter.MatchString(after) || noneAside.MatchString(filler.ReplaceAllString(rest, " ")) {
 		return true
 	}
 	return negatedBefore.MatchString(before) && !exception.MatchString(match)
