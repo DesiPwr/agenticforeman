@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -50,9 +52,14 @@ var unreachableSigns = []string{
 	"is not connected",
 }
 
+// errorOpening is how a response that is itself an error begins, in lower
+// case, besides opening with one of unreachableSigns. A listing's heading,
+// such as "failed jobs" or "error logs", is not one.
+var errorOpening = regexp.MustCompile(`^(?:[\w.]*error(?::| [a-z]+ing\b)|(?:[\w.-]+ ){0,2}connection (?:error|failed|failure):|` +
+	`fatal:|psql:|failed to |mcp error |mcp server |connect e[a-z]+|connection to |dial |read tcp |write tcp |request to )`)
+
 // maxResponseScan caps how much of a call that did not fail is read for a
-// connection error: a server reporting one says little else, while a
-// query's rows could hold any words.
+// connection error: a server reporting one says little else.
 const maxResponseScan = 2 << 10
 
 // toolUnreachable says whether a builder's or the gate reviewer's own MCP
@@ -64,7 +71,7 @@ func (s *Server) toolUnreachable(in HookInput) (string, bool) {
 	}
 	text := in.Error
 	if text == "" && len(in.ToolResponse) <= maxResponseScan {
-		text = responseText(in.ToolResponse)
+		text = errorResponse(in.ToolResponse)
 	}
 	lower := strings.ToLower(text)
 	for _, sign := range unreachableSigns {
@@ -73,6 +80,36 @@ func (s *Server) toolUnreachable(in HookInput) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// errorResponse is the text of a response that is itself an error, empty
+// for one that returned data. An error has the MCP error flag, is an
+// object holding only an error, or is text that opens as an error does, of
+// which only the first line counts: the lines below may be data.
+func errorResponse(raw json.RawMessage) string {
+	var result struct {
+		IsError bool            `json:"isError"`
+		Content json.RawMessage `json:"content"`
+	}
+	if err := json.Unmarshal(raw, &result); err == nil && result.IsError {
+		return responseText(result.Content)
+	}
+	text := responseText(raw)
+	trimmed := strings.TrimSpace(text)
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(trimmed), &object); err == nil {
+		if _, ok := object["error"]; ok && len(object) == 1 {
+			return text
+		}
+		return ""
+	}
+	first := firstLine(trimmed)
+	lower := strings.ToLower(first)
+	opens := func(sign string) bool { return strings.HasPrefix(lower, sign) }
+	if errorOpening.MatchString(lower) || slices.ContainsFunc(unreachableSigns, opens) {
+		return first
+	}
+	return ""
 }
 
 // responseText is a tool response's text: its text blocks, or the
