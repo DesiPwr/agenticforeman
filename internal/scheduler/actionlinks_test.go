@@ -108,6 +108,17 @@ func onlyReport(t *testing.T, r *rig) string {
 
 const withoutExport = "Exports.\n\n## Acceptance criteria\n\n* A chargeback is recorded\n"
 
+// fileByHand does what the report asks: files XY-9001 with the linked
+// criterion and takes it off from, when the action moves it off one.
+func fileByHand(at *actionTracker, from string) {
+	at.dmu.Lock()
+	defer at.dmu.Unlock()
+	at.desc["XY-9001"] = "By hand.\n\n## Acceptance criteria\n\n* " + linkedCriterion + "\n"
+	if from != "" {
+		at.desc[from] = withoutExport
+	}
+}
+
 // Following the report of a filing action that failed, by hand, ends with
 // the action applied and no second ticket.
 func TestAFilingActionMadeByHandAsReported(t *testing.T) {
@@ -123,12 +134,7 @@ func TestAFilingActionMadeByHandAsReported(t *testing.T) {
 			if got := onlyReport(t, r); !strings.Contains(got, `"filed KEY"`) {
 				t.Fatalf("comment = %q, want it to say to answer with the note \"filed KEY\"", got)
 			}
-			at.dmu.Lock()
-			at.desc["XY-9001"] = "By hand.\n\n## Acceptance criteria\n\n* " + linkedCriterion + "\n"
-			if from != "" {
-				at.desc[from] = withoutExport
-			}
-			at.dmu.Unlock()
+			fileByHand(at, from)
 			if !applyWith(t, r, s, id, "filed XY-9001.") {
 				t.Fatalf("not applied: %s", applyErrorOf(t, r, id))
 			}
