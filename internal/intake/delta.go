@@ -25,9 +25,10 @@ type Pair struct {
 // a sentence put in front does not make every later one look reworded. The
 // clauses left over pair in order with an old one of the same label, plain
 // sentences with plain ones, as changed; any still left are added or
-// removed. Each list keeps its document's order.
+// removed. Each list keeps its document's order. Footnotes take no part.
 func Diff(old, upd []Clause) Delta {
 	var d Delta
+	old, upd = requirementClauses(old), requirementClauses(upd)
 	olds, news := byRequirement(old), byRequirement(upd)
 	used := map[*Clause]bool{}
 	same := func(o, n *Clause) bool { return o.Label == n.Label && o.Text == n.Text }

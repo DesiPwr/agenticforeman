@@ -178,7 +178,7 @@ func markedSource(t *testing.T) (*epicFixture, api.Epic) {
 	f := newEpicFixture(t, noQuestions)
 	f.start(t)
 	f.approveAll(t)
-	publishDoc(t, f.origin, shopWithSource("1.1", "Source: the ops handbook."))
+	publishDoc(t, f.origin, shopWithSource("1.1", "Handbook: the ops one."))
 	checkNow(t, f.b)
 	if err := f.b.SetLedger(context.Background(), api.LedgerEntry{Clause: "shop@v1.1#3.s1", State: store.LedgerNothing,
 		Reason: "a source citation"}); err != nil {
@@ -230,7 +230,7 @@ func TestADeltaKeepsAMarkedClauseUnchangedInSubstance(t *testing.T) {
 	f, _ := markedSource(t)
 	ctx := context.Background()
 	f.b.closeSettledProposals(ctx)
-	publishDoc(t, f.origin, shopWithSource("1.2", "Source: the Ops handbook"))
+	publishDoc(t, f.origin, shopWithSource("1.2", "Handbook: the Ops one"))
 	checkNow(t, f.b)
 	e := f.epic(t)
 	if ps, err := f.b.IntakeProposals(ctx, e.Intake); err != nil || len(ps) != 0 {
@@ -243,7 +243,7 @@ func TestADeltaKeepsAMarkedClauseUnchangedInSubstance(t *testing.T) {
 	if err != nil || !slices.Contains(ledger, store.LedgerEntry{Clause: "shop@v1.2#3.s1", State: store.LedgerNothing, Reason: "a source citation"}) {
 		t.Errorf("v1.2 ledger = %+v, %v; want the mark moved to shop@v1.2#3.s1", ledger, err)
 	}
-	publishDoc(t, f.origin, shopWithSource("1.3", "Source: the finance handbook."))
+	publishDoc(t, f.origin, shopWithSource("1.3", "Handbook: the finance one."))
 	checkNow(t, f.b)
 	e = f.epic(t)
 	ps, err := f.b.IntakeProposals(ctx, e.Intake)

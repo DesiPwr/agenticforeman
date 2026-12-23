@@ -93,11 +93,22 @@ func (s *splitter) line(line string) {
 	case heading.MatchString(t):
 		s.flush()
 		s.heading(heading.FindStringSubmatch(t)[1])
+	case testReference.MatchString(unlisted(t)):
+		// Left out of the paragraph around it, so a wrapped one stays whole.
+		s.endTable()
 	case strings.HasPrefix(t, "|"):
 		s.tableRow(t)
 	default:
 		s.text(line)
 	}
+}
+
+// unlisted is a line without the list marker it opens with.
+func unlisted(t string) string {
+	if m := bullet.FindStringSubmatch(t); m != nil {
+		return m[2]
+	}
+	return t
 }
 
 // heading starts the requirement a numbered heading names, or ends the
@@ -155,6 +166,9 @@ func (s *splitter) start(t string) {
 	if m := label.FindStringSubmatch(t); m != nil {
 		s.label, t = strings.TrimSpace(m[1]), m[2]
 	}
+	if m := bareLabel.FindStringSubmatch(t); m != nil {
+		s.label, t = m[1], ""
+	}
 	s.para = []string{t}
 }
 
@@ -166,6 +180,10 @@ func (s *splitter) flush() {
 	}
 	text, lbl := strings.Join(s.para, " "), s.label
 	s.para, s.label = nil, ""
+	text = strings.TrimSpace(text)
+	if Footnote(Clause{Label: lbl, Text: text}) {
+		return
+	}
 	for _, sentence := range sentences(text) {
 		s.add(lbl, sentence)
 	}
@@ -173,7 +191,7 @@ func (s *splitter) flush() {
 
 func (s *splitter) add(lbl, text string) {
 	req := s.requirement()
-	if req == "" || text == "" {
+	if req == "" || text == "" || Footnote(Clause{Label: lbl, Text: text}) {
 		return
 	}
 	s.counts[req]++

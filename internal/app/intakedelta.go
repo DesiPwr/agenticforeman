@@ -44,8 +44,17 @@ func (b *backend) intakeDelta(ctx context.Context, r api.IntakeRequest, sd store
 		proposals = append(proposals, store.IntakeProposal{Kind: p.Kind, Ticket: p.Ticket,
 			OldClause: p.OldClause, NewClause: p.NewClause, OldText: p.OldText, NewText: p.NewText})
 	}
+	// Diff leaves footnotes an earlier read kept out, so nothing would ever
+	// move their tickets on: they would stay stale with nothing to approve.
+	var drop []string
+	for _, c := range old {
+		if intake.Footnote(c) {
+			drop = append(drop, intake.ClauseID(r.Name, from.Version, c))
+		}
+	}
 	report := b.deltaReport(ctx, r.Name, from.Version, sd.Version, delta, settled, carriers)
-	d, err := b.st.CreateIntakeDelta(ctx, sd, clauses, store.IntakeDelta{From: from.ID, Keep: keep, Carry: carry, Proposals: proposals})
+	d, err := b.st.CreateIntakeDelta(ctx, sd, clauses,
+		store.IntakeDelta{From: from.ID, Keep: keep, Carry: carry, Drop: drop, Proposals: proposals})
 	if err != nil {
 		return api.IntakeDoc{}, intakeErr(err)
 	}
