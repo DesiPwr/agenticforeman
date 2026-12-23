@@ -18,6 +18,10 @@ import (
 // criteria off the ticket, onto another or onto the ticket it filed.
 const StepMoved = "moved"
 
+// StepRemoved records which criteria applying a decision took off the
+// ticket.
+const StepRemoved = "removed"
+
 // applyActions makes the tracker changes the chosen option carries, in
 // conductor code, before the architect is asked and before any held ticket
 // resumes, and reads each change back. Each affected ticket's builder is
@@ -67,24 +71,63 @@ func actionWhat(act store.TrackerAction) string {
 // applyAction carries out one action, number n of the decision's.
 func (s *Scheduler) applyAction(ctx context.Context, a *applying, n int, act store.TrackerAction) error {
 	g, canGet := s.d.Tracker.(ticketGetter)
-	w, canWrite := s.d.Tracker.(tracker.DescriptionWriter)
-	if !canGet || !canWrite {
-		return errors.New("the tracker cannot read and rewrite criteria, so a person must make this change")
+	if !canGet {
+		return errCannotRewrite
 	}
-	to, err := s.actionTarget(ctx, a, n, act, g, w)
+	removed := s.actionRemoved(ctx, a.d.ID, n)
+	act.Criteria = asTicketsHave(ctx, g, act.Criteria, removed, a.d.ApplyError != "", act.From, act.To, s.actionFiled(ctx, a.d.ID, n))
+	to, err := s.actionTarget(ctx, a, n, act, g)
 	if err != nil {
 		return err
 	}
 	if act.From != "" {
-		if err := editItems(ctx, g, w, act.From, func(items []string) []string { return dropCriteria(items, act.Criteria) }); err != nil {
+		gone, err := s.removeFrom(ctx, g, a, n, act)
+		if err != nil {
 			return err
 		}
+		removed = append(removed, gone...)
 	}
-	if err := readBack(ctx, g, act.From, to, act.Criteria); err != nil {
+	if err := readBack(ctx, g, act.From, to, act.Criteria, removed); err != nil {
 		return err
 	}
 	s.noteAction(ctx, a, act, to)
 	return nil
+}
+
+// removeFrom takes action n's criteria off the ticket they move off, and
+// records which it took, returning them: a later try then knows that a
+// look-alike left there is another criterion.
+func (s *Scheduler) removeFrom(ctx context.Context, g ticketGetter, a *applying, n int, act store.TrackerAction) ([]string, error) {
+	var gone []string
+	err := s.editItems(ctx, g, act.From, func(items []string) []string {
+		kept := dropCriteria(slices.Clone(items), act.Criteria)
+		gone = without(items, kept)
+		return kept
+	})
+	if err != nil || len(gone) == 0 {
+		return nil, err
+	}
+	s.recordStep(ctx, appliedBody{Decision: a.d.ID, Ticket: act.From, By: a.d.AnsweredBy, Step: StepRemoved, Action: n,
+		Detail: fmt.Sprintf("Removed %s for decision %d.", quoted(gone), a.d.ID), Removed: gone})
+	return gone, nil
+}
+
+// actionRemoved are the criteria action n of decision id took off its
+// ticket on earlier tries.
+func (s *Scheduler) actionRemoved(ctx context.Context, id int64, n int) []string {
+	evs, err := s.d.Decisions.DecisionEvents(ctx, EventDecisionApplied, id)
+	if err != nil {
+		s.log.Warn("read what applying a decision did", "decision", id, "err", err)
+		return nil
+	}
+	var out []string
+	for _, e := range evs {
+		var b appliedBody
+		if json.Unmarshal([]byte(e.Body), &b) == nil && b.Step == StepRemoved && b.Action == n {
+			out = append(out, b.Removed...)
+		}
+	}
+	return out
 }
 
 // actionTarget gives the criteria to the ticket that carries them: the
@@ -92,8 +135,18 @@ func (s *Scheduler) applyAction(ctx context.Context, a *applying, n int, act sto
 // an earlier try got them there, it checks they are all on the ticket they
 // move off: once they are, a try again finds them gone from it, as it
 // should.
-func (s *Scheduler) actionTarget(ctx context.Context, a *applying, n int, act store.TrackerAction, g ticketGetter, w tracker.DescriptionWriter) (string, error) {
+func (s *Scheduler) actionTarget(ctx context.Context, a *applying, n int, act store.TrackerAction, g ticketGetter) (string, error) {
 	filed := s.actionFiled(ctx, a.d.ID, n)
+	if act.Files() && filed == "" {
+		var err error
+		if filed, err = handFiled(ctx, g, a.d, act); err != nil {
+			return "", err
+		}
+		if filed != "" {
+			s.recordStep(ctx, appliedBody{Decision: a.d.ID, Ticket: cmp.Or(act.From, a.d.Tickets[0]), By: a.d.AnsweredBy, Step: StepFiled,
+				Action: n, Detail: fmt.Sprintf("Took %s, filed by hand, as the ticket for decision %d.", filed, a.d.ID), Filed: filed})
+		}
+	}
 	there := filed != "" || (!act.Files() && onTicket(ctx, g, act.To, act.Criteria) == nil)
 	if act.From != "" && !there {
 		if err := onTicket(ctx, g, act.From, act.Criteria); err != nil {
@@ -106,7 +159,7 @@ func (s *Scheduler) actionTarget(ctx context.Context, a *applying, n int, act st
 	case act.Files():
 		return s.fileForAction(ctx, a, n, act)
 	}
-	return act.To, editItems(ctx, g, w, act.To, func(items []string) []string { return addCriteria(items, act.Criteria) })
+	return act.To, s.editItems(ctx, g, act.To, func(items []string) []string { return addCriteria(items, act.Criteria) })
 }
 
 // noteAction records a carried-out action: a step on the ticket the
@@ -189,44 +242,73 @@ func onTicket(ctx context.Context, g ticketGetter, key string, criteria []string
 	}
 	items := tracker.CriteriaItems(t.Description)
 	for _, c := range criteria {
-		if !slices.ContainsFunc(items, func(i string) bool { return sameCriterion(i, c) }) {
-			return fmt.Errorf("%q is not one of %s's criteria", c, key)
+		if _, err := tracker.FindQuoted(items, c); err != nil {
+			return fmt.Errorf("%q is not one of %s's criteria: %w", c, key, err)
 		}
 	}
 	return nil
 }
 
-// editItems rewrites key's criteria list in the tracker.
-func editItems(ctx context.Context, g ticketGetter, w tracker.DescriptionWriter, key string, edit func([]string) []string) error {
+var errCannotRewrite = errors.New("the tracker cannot read and rewrite criteria, so a person must make this change")
+
+// editItems changes key's criteria list in the tracker: its description
+// rewritten, or else the tracker's own criteria write. A list that needs no
+// change is not written, so a change made by hand passes on any tracker.
+func (s *Scheduler) editItems(ctx context.Context, g ticketGetter, key string, edit func([]string) []string) error {
 	t, err := g.Get(ctx, key)
 	if err != nil {
 		return fmt.Errorf("read %s: %w", key, err)
 	}
-	items := edit(tracker.CriteriaItems(t.Description))
-	if err := w.SetDescription(ctx, key, tracker.ReplaceCriteria(t.Description, "* "+strings.Join(items, "\n* "))); err != nil {
+	had := tracker.CriteriaItems(t.Description)
+	items := edit(slices.Clone(had))
+	// Nothing to change, as after a person made it by hand: no write.
+	if slices.Equal(had, items) {
+		return nil
+	}
+	switch w := s.d.Tracker.(type) {
+	case tracker.DescriptionWriter:
+		err = w.SetDescription(ctx, key, tracker.ReplaceCriteria(t.Description, tracker.FormatItems(items)))
+	case tracker.CriteriaWriter:
+		err = w.EditCriteria(ctx, key, tracker.CriteriaEdit{Add: without(items, had), Remove: without(had, items)})
+	default:
+		return errCannotRewrite
+	}
+	if err != nil {
 		return fmt.Errorf("rewrite %s's criteria: %w", key, err)
 	}
 	return nil
 }
 
+// without is the items of list that other does not hold.
+func without(list, other []string) []string {
+	return slices.DeleteFunc(slices.Clone(list), func(i string) bool { return slices.Contains(other, i) })
+}
+
+// addCriteria appends each of criteria items does not have. One that only
+// reads like one of them is added: it is about to leave its own ticket.
 func addCriteria(items, criteria []string) []string {
 	for _, c := range criteria {
-		if !slices.ContainsFunc(items, func(i string) bool { return sameCriterion(i, c) }) {
+		if !slices.ContainsFunc(items, func(i string) bool { return tracker.SameCriterion(i, c) }) {
 			items = append(items, c)
 		}
 	}
 	return items
 }
 
+// dropCriteria takes out of items each of criteria. Only an exact match
+// goes: asTicketsHave already read the quotes as the tickets have them.
 func dropCriteria(items, criteria []string) []string {
-	return slices.DeleteFunc(items, func(i string) bool {
-		return slices.ContainsFunc(criteria, func(c string) bool { return sameCriterion(i, c) })
-	})
+	for _, c := range criteria {
+		if found, err := tracker.FindCriterion(items, c); err == nil {
+			items = slices.DeleteFunc(items, func(i string) bool { return i == found })
+		}
+	}
+	return items
 }
 
 // readBack checks the tracker now has the criteria on to and none of them
 // on from.
-func readBack(ctx context.Context, g ticketGetter, from, to string, criteria []string) error {
+func readBack(ctx context.Context, g ticketGetter, from, to string, criteria, removed []string) error {
 	if err := onTicket(ctx, g, to, criteria); err != nil {
 		return fmt.Errorf("read back: %w", err)
 	}
@@ -237,12 +319,23 @@ func readBack(ctx context.Context, g ticketGetter, from, to string, criteria []s
 	if err != nil {
 		return fmt.Errorf("read back %s: %w", from, err)
 	}
-	if left := slices.DeleteFunc(tracker.CriteriaItems(t.Description), func(i string) bool {
-		return !slices.ContainsFunc(criteria, func(c string) bool { return sameCriterion(i, c) })
-	}); len(left) > 0 {
-		return fmt.Errorf("read back: %s still has %q", from, left)
+	items := tracker.CriteriaItems(t.Description)
+	for _, c := range criteria {
+		if stillHas(items, c, removed) {
+			return fmt.Errorf("read back: %s still has %q, or one that reads like it (reword that one if it is another criterion)", from, c)
+		}
 	}
 	return nil
+}
+
+// stillHas reports whether items, a source's, may still hold c. One afm
+// removed is gone once no item is it, whatever still looks like it.
+func stillHas(items []string, c string, removed []string) bool {
+	same := func(i string) bool { return tracker.SameCriterion(i, c) }
+	if slices.ContainsFunc(removed, same) {
+		return slices.ContainsFunc(items, same)
+	}
+	return tracker.MayHave(items, c)
 }
 
 // readCriteria is key's criteria as the tracker has them now.
@@ -258,13 +351,19 @@ func (s *Scheduler) readCriteria(ctx context.Context, key string) (string, error
 	return tracker.Criteria(t.Description), nil
 }
 
+// unappliedWhy is why d is open again after err, as the decision keeps it.
+// The same words as last time mean the failure was reported already.
+func unappliedWhy(d store.PersonDecision, err error, byHand string) string {
+	return fmt.Sprintf("applying option %d in the tracker failed: %v. Its tickets stay held; answer it again once the tracker is fixed. "+
+		"afm does not try it again until then. %s", d.Answer, err, byHand)
+}
+
 // reopenUnapplied puts a decision whose tracker changes failed back to its
 // person, open with the error, so its tickets stay held and the inbox says
 // why.
-func (s *Scheduler) reopenUnapplied(ctx context.Context, d store.PersonDecision, err error) {
-	why := fmt.Sprintf("applying option %d in the tracker failed: %v. Its tickets stay held; answer it again once the tracker is fixed.", d.Answer, err)
+func (s *Scheduler) reopenUnapplied(ctx context.Context, d store.PersonDecision, err error, byHand string) {
 	s.log.Warn("apply a decision's tracker changes; it is open again", "decision", d.ID, "err", err)
-	if rerr := s.d.Decisions.ReopenPersonDecision(ctx, d.ID, why); rerr != nil {
+	if rerr := s.d.Decisions.ReopenPersonDecision(ctx, d.ID, unappliedWhy(d, err, byHand)); rerr != nil {
 		s.log.Warn("reopen a decision whose tracker changes failed", "decision", d.ID, "err", rerr)
 	}
 }

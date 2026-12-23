@@ -41,6 +41,14 @@ type fakeCmdState struct {
 // the tracker and a reader of the fake's tickets by key.
 func cmdTracker(t *testing.T, tickets ...fakeCmdTicket) (*commandtracker.Tracker, func(key string) fakeCmdTicket) {
 	t.Helper()
+	open, read := cmdTrackerModes(t, tickets...)
+	return open(""), read
+}
+
+// cmdTrackerModes is cmdTracker with a choice of program: open returns a
+// tracker over the same tickets running the fake in FAKE_MODE mode.
+func cmdTrackerModes(t *testing.T, tickets ...fakeCmdTicket) (func(mode string) *commandtracker.Tracker, func(key string) fakeCmdTicket) {
+	t.Helper()
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "faketracker")
 	out, err := exec.CommandContext(context.Background(), "go", "build", "-o", bin, "../tracker/commandtracker/testdata/faketracker").CombinedOutput()
@@ -55,9 +63,13 @@ func cmdTracker(t *testing.T, tickets ...fakeCmdTicket) (*commandtracker.Tracker
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ct, err := commandtracker.New(commandtracker.Config{Program: bin, Args: []string{"-state", path}, Env: []string{}, Timeout: 10 * time.Second})
-	if err != nil {
-		t.Fatal(err)
+	open := func(mode string) *commandtracker.Tracker {
+		t.Helper()
+		ct, err := commandtracker.New(commandtracker.Config{Program: bin, Args: []string{"-state", path}, Env: []string{"FAKE_MODE=" + mode}, Timeout: 10 * time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ct
 	}
 	read := func(key string) fakeCmdTicket {
 		t.Helper()
@@ -77,7 +89,7 @@ func cmdTracker(t *testing.T, tickets ...fakeCmdTicket) (*commandtracker.Tracker
 		t.Fatalf("no ticket %s in the fake tracker", key)
 		return fakeCmdTicket{}
 	}
-	return ct, read
+	return open, read
 }
 
 const (

@@ -30,10 +30,16 @@ type actionTracker struct {
 	amu       sync.Mutex
 	created   []tracker.NewTicket
 	failEdits error
+	// failCreate fails every filing while set.
+	failCreate error
 }
 
 func (a *actionTracker) Create(_ context.Context, nt tracker.NewTicket) (tracker.Ticket, error) {
 	a.amu.Lock()
+	if err := a.failCreate; err != nil {
+		a.amu.Unlock()
+		return tracker.Ticket{}, err
+	}
 	a.created = append(a.created, nt)
 	key := fmt.Sprintf("XY-%d", 4540+len(a.created))
 	a.amu.Unlock()
@@ -205,7 +211,7 @@ func TestAnOptionMovesCriteriaToAnExistingTicket(t *testing.T) {
 		s := r.scheduler(t, 1)
 		s.d.Tracker, s.d.Decisions = at, r.store
 		if tc.readOnly {
-			s.d.Tracker = r.tracker
+			s.d.Tracker = &getOnlyTracker{fakeTracker: r.tracker, desc: map[string]string{"XY-4082": desc4082, "XY-4090": desc4080}}
 		}
 		a := &applying{d: d, tell: map[string][]string{}, changed: map[string][]string{}}
 		err := s.applyActions(ctx, newLoop(), a)

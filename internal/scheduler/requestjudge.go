@@ -50,7 +50,9 @@ func (s *Scheduler) nextJudgement(ctx context.Context, l *loop) (request, bool, 
 	}
 	for _, d := range open {
 		key := fmt.Sprintf("judge %d", d.ID)
-		if d.Asker != decision.AskerTicketRequest || l.tried[key] || !s.appliesDecision(ctx, d) || s.judged(ctx, d) {
+		// One that could not be applied is its person's: judged again, as a
+		// later run could, the architect would answer it and fail again.
+		if d.Asker != decision.AskerTicketRequest || d.ApplyError != "" || l.tried[key] || !s.appliesDecision(ctx, d) || s.judged(ctx, d) {
 			continue
 		}
 		r, err := decision.RequestOf(ctx, s.d.Decisions, d.ID)

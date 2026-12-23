@@ -183,6 +183,7 @@ type TrackerStore interface {
 	SetPersonDecisionTrackerAnswer(ctx context.Context, id int64, answer, by string) error
 	FailPersonDecisionFiling(ctx context.Context, id int64, msg string, retryAt time.Time) error
 	NotePersonDecisionTracker(ctx context.Context, id int64, note string) error
+	ListKindEvents(ctx context.Context, runID int64, kinds ...string) ([]store.Event, error)
 }
 
 // Filer files question tickets. Every tracker is one.
@@ -307,6 +308,10 @@ func readComments(ctx context.Context, st TrackerStore, tr tracker.CommentLister
 	if err != nil {
 		return err //nolint:wrapcheck // tracker errors say what failed
 	}
+	used, err := answersRead(ctx, st, d)
+	if err != nil {
+		return err
+	}
 	var unmapped *tracker.Comment
 	for _, c := range cs {
 		if _, ok := tracker.AnswerText(c.Body); ok {
@@ -314,6 +319,13 @@ func readComments(ctx context.Context, st TrackerStore, tr tracker.CommentLister
 		}
 		option, note, ok := tracker.AnswerOption(c.Body, d.Options)
 		if !ok {
+			continue
+		}
+		// One read already, whose answer could not be applied, is not an
+		// answer again: it would be tried at every poll for ever.
+		if used > 0 {
+			used--
+			unmapped = nil
 			continue
 		}
 		_, err := Answer(ctx, st, d.ID, strconv.Itoa(option), note, by(c, d), "tracker "+d.TrackerKey)
@@ -330,6 +342,27 @@ func readComments(ctx context.Context, st TrackerStore, tr tracker.CommentLister
 		return nil
 	}
 	return st.SetPersonDecisionTrackerAnswer(ctx, d.ID, text, by(*unmapped, d)) //nolint:wrapcheck // store errors say what failed
+}
+
+// answersRead counts the answers to d already read from its question
+// ticket. An open decision has some only once it was opened again.
+func answersRead(ctx context.Context, st TrackerStore, d store.PersonDecision) (int, error) {
+	// An intake's question has no run, and is never opened again.
+	if d.RunID == 0 {
+		return 0, nil
+	}
+	evs, err := st.ListKindEvents(ctx, d.RunID, EventAnswered)
+	if err != nil {
+		return 0, fmt.Errorf("read its earlier answers: %w", err)
+	}
+	n := 0
+	for _, e := range evs {
+		var b eventBody
+		if e.Subject == Subject(d.ID) && json.Unmarshal([]byte(e.Body), &b) == nil && b.Via == "tracker "+d.TrackerKey {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // by is who wrote c: its author or, when the tracker names none, the ticket.

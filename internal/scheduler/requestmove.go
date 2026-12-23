@@ -42,37 +42,85 @@ func (s *Scheduler) criteriaWriter() tracker.CriteriaWriter {
 }
 
 // checkMovable fails unless the request's criterion is one of its ticket's
-// criteria, matched as tracker.SameCriterion says, so nothing is filed or
-// edited for a criterion that is not there. A tracker that cannot edit
-// criteria leaves the move to a person, so there is nothing to check.
-func (s *Scheduler) checkMovable(ctx context.Context, d store.PersonDecision, r decision.Request) error {
+// criteria, found as tracker.FindCriterion does, so nothing is filed or
+// edited for a criterion that is not there. It returns r quoting the
+// criterion as the ticket has it, so it moves with its links and marks,
+// and whether a person has already taken it off by hand. A tracker that
+// cannot edit criteria leaves the move to a person, so there is nothing to
+// check.
+func (s *Scheduler) checkMovable(ctx context.Context, d store.PersonDecision, r decision.Request) (decision.Request, bool, error) {
 	g, ok := s.d.Tracker.(ticketGetter)
 	if !ok || s.criteriaWriter() == nil {
-		return nil
+		return r, false, nil
 	}
 	t, err := g.Get(ctx, r.Ticket)
 	if err != nil {
-		return fmt.Errorf("read %s: %w", r.Ticket, err)
+		return r, false, fmt.Errorf("read %s: %w", r.Ticket, err)
 	}
-	if !slices.ContainsFunc(tracker.CriteriaItems(t.Description), func(c string) bool { return tracker.SameCriterion(c, r.Criterion) }) {
-		return fmt.Errorf("%q is not one of %s's criteria: %w", r.Criterion, r.Ticket, tracker.ErrNoCriterion)
+	items := tracker.CriteriaItems(t.Description)
+	found, err := tracker.FindCriterion(items, r.Criterion)
+	if err != nil {
+		// Only a source with nothing like it can have had it taken off: one
+		// the quote fits twice, or all but fits, is reported.
+		if moved, ok := s.movedByHand(ctx, g, d, r); ok {
+			if !tracker.MayHave(items, r.Criterion) {
+				return quoting(r, moved), true, nil
+			}
+			err = fmt.Errorf("%w; it still has one that reads like it (reword that one if it is another criterion)", err)
+		}
+		return r, false, fmt.Errorf("%s: %w", r.Ticket, err)
 	}
+	r = quoting(r, found)
 	// An earlier try that moved the source's clauses and then failed took
 	// them off it: they are not held against the retry that finishes it.
 	if s.sourceClausesMoved(ctx, d.ID, r.Ticket) {
-		return nil
+		return r, false, nil
 	}
 	carried, err := s.carriedClauses(ctx, r.Ticket, t.Description)
 	if err != nil {
-		return err
+		return r, false, err
 	}
 	for _, c := range r.Clauses {
 		if !slices.Contains(carried, c) {
-			return fmt.Errorf("requirement clause %s is not one %s carries (its Requirements section and afm's ledger name %s)",
+			return r, false, fmt.Errorf("requirement clause %s is not one %s carries (its Requirements section and afm's ledger name %s)",
 				c, r.Ticket, cmp.Or(strings.Join(carried, ", "), "none"))
 		}
 	}
-	return nil
+	return r, false, nil
+}
+
+// movedByHand reports whether a criterion gone from its ticket is where
+// the request puts it: on every ticket it moves to or, for a split, afm
+// filed the new ticket already. It returns the criterion as it now reads.
+func (s *Scheduler) movedByHand(ctx context.Context, g ticketGetter, d store.PersonDecision, r decision.Request) (string, bool) {
+	if len(r.MoveTo) == 0 {
+		return r.Criterion, s.requestFiled(ctx, d.ID) != ""
+	}
+	found := r.Criterion
+	for _, key := range r.MoveTo {
+		t, err := g.Get(ctx, key)
+		if err != nil {
+			return "", false
+		}
+		if found, err = tracker.FindCriterion(tracker.CriteriaItems(t.Description), r.Criterion); err != nil {
+			return "", false
+		}
+	}
+	return found, true
+}
+
+// quoting is r with its criterion, wherever it lists it, reading as
+// criterion does.
+func quoting(r decision.Request, criterion string) decision.Request {
+	was := r.Criterion
+	r.Criteria = slices.Clone(r.Criteria)
+	for i, c := range r.Criteria {
+		if tracker.SameCriterion(c, was) {
+			r.Criteria[i] = criterion
+		}
+	}
+	r.Criterion = criterion
+	return r
 }
 
 // moveCriterion moves the request's criterion in the tracker: added to
@@ -85,7 +133,7 @@ func (s *Scheduler) checkMovable(ctx context.Context, d store.PersonDecision, r 
 // that fails leaves the criterion on it rather than on no ticket. Each
 // step is recorded on its ticket, and a failure names what was done
 // before it.
-func (s *Scheduler) moveCriterion(ctx context.Context, d store.PersonDecision, r decision.Request, filed string) error {
+func (s *Scheduler) moveCriterion(ctx context.Context, d store.PersonDecision, r decision.Request, filed string, byHand bool) error {
 	w := s.criteriaWriter()
 	if w == nil {
 		for _, key := range slices.Concat([]string{r.Ticket}, r.MoveTo) {
@@ -103,7 +151,7 @@ func (s *Scheduler) moveCriterion(ctx context.Context, d store.PersonDecision, r
 	if err != nil {
 		return movedSoFar(err, nil, r.Ticket)
 	}
-	m := &move{s: s, w: w, d: d, r: r, to: cmp.Or(strings.Join(r.MoveTo, ", "), filed)}
+	m := &move{s: s, w: w, d: d, r: r, byHand: byHand, to: cmp.Or(strings.Join(r.MoveTo, ", "), filed)}
 	if split {
 		m.done = append(m.done, "filed "+filed+" with it")
 		l := splitLinkOf(r, filed)
@@ -185,11 +233,39 @@ func movedSoFar(err error, done []string, source string) error {
 
 // failRequest reports a ticket request whose tracker changes failed: a
 // step on its ticket saying why and what was done, and the decision open
-// again for its person, so its ticket stays held. Answering
-// it again tries once more: what was done is not done twice.
+// again for its person with what to do by hand, so its ticket stays held.
+// Answering it again tries once more: what was done is not done twice. One
+// that fails as it did last time is not reported again.
 func (s *Scheduler) failRequest(ctx context.Context, d store.PersonDecision, r decision.Request, err error) {
-	s.requestStep(ctx, d, r.Ticket, StepCriteriaFailed, fmt.Sprintf("Could not %s: %v.", r.What(), err), "")
-	s.reopenUnapplied(ctx, d, err)
+	hand := s.byHand(ctx, d, r)
+	if d.ApplyError != unappliedWhy(d, err, hand) {
+		s.requestStep(ctx, d, r.Ticket, StepCriteriaFailed, fmt.Sprintf("Could not %s: %v.", r.What(), err), "")
+	}
+	s.reopenUnapplied(ctx, d, err, hand)
+}
+
+// byHand says how a person makes r's tracker changes themselves, and how
+// to answer the decision once they have.
+func (s *Scheduler) byHand(ctx context.Context, d store.PersonDecision, r decision.Request) string {
+	const lead = "To do it by hand instead: "
+	ask := fmt.Sprintf("answer option %d, so afm leaves the tickets to you, then run afm resume %s once it can carry on.", decision.RequestAsk, r.Ticket)
+	clauses := ""
+	if len(r.Clauses) > 0 {
+		clauses = fmt.Sprintf(" Move requirement %s with it.", strings.Join(r.Clauses, ", "))
+	}
+	apply := fmt.Sprintf("answer option %d: afm sees it is done and carries on.", decision.RequestApply)
+	switch filed := s.requestFiled(ctx, d.ID); {
+	case r.Criterion == "":
+		return fmt.Sprintf("%sfile a ticket titled %q with the criteria %s, then answer option %d, so afm files nothing.",
+			lead, r.Summary, quoted(r.AllCriteria()), decision.RequestReject)
+	case len(r.MoveTo) > 0:
+		return fmt.Sprintf("%sadd the criterion %q to %s and take it off %s.%s Then %s",
+			lead, r.Criterion, strings.Join(r.MoveTo, ", "), r.Ticket, clauses, apply)
+	case filed != "":
+		return fmt.Sprintf("%stake the criterion %q off %s; %s is filed with it.%s Then %s", lead, r.Criterion, r.Ticket, filed, clauses, apply)
+	}
+	return fmt.Sprintf("%sfile a ticket titled %q with the criterion %q and take it off %s.%s Then %s",
+		lead, r.Summary, r.Criterion, r.Ticket, clauses, ask)
 }
 
 // requestMoved reports whether an earlier try of applying decision id

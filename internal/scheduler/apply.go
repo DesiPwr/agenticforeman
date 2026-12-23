@@ -62,6 +62,8 @@ type appliedBody struct {
 	// Message is the inbox message a delivered step sent the running
 	// builder.
 	Message int64 `json:"message,omitempty"`
+	// Removed are the criteria a removed step took off its ticket.
+	Removed []string `json:"removed,omitempty"`
 }
 
 // applying is one answered decision being carried out: what the architect
@@ -101,7 +103,7 @@ func (s *Scheduler) nextApply(ctx context.Context, l *loop) (request, bool, erro
 		// reopens the decision, and its tickets stay held.
 		a := &applying{d: d, tell: map[string][]string{}, changed: map[string][]string{}}
 		if err := s.applyActions(ctx, l, a); err != nil {
-			s.reopenUnapplied(ctx, d, err)
+			s.reopenUnapplied(ctx, d, err, s.actionsByHand(ctx, d))
 			continue
 		}
 		in, err := s.applyInput(ctx, l, d)
