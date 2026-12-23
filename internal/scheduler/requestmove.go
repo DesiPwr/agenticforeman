@@ -57,9 +57,12 @@ func (s *Scheduler) checkMovable(ctx context.Context, d store.PersonDecision, r 
 	if err != nil {
 		return r, false, fmt.Errorf("read %s: %w", r.Ticket, err)
 	}
-	found, err := tracker.FindCriterion(tracker.CriteriaItems(t.Description), r.Criterion)
+	items := tracker.CriteriaItems(t.Description)
+	found, err := tracker.FindCriterion(items, r.Criterion)
 	if err != nil {
-		if moved, ok := s.movedByHand(ctx, g, d, r); ok {
+		// Only a source with nothing like it can have had it taken off: one
+		// the quote fits twice, or all but fits, is reported.
+		if moved, ok := s.movedByHand(ctx, g, d, r); ok && !tracker.MayHave(items, r.Criterion) {
 			return quoting(r, moved), true, nil
 		}
 		return r, false, fmt.Errorf("%s: %w", r.Ticket, err)

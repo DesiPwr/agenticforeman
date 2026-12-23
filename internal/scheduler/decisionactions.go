@@ -275,8 +275,8 @@ func readBack(ctx context.Context, g ticketGetter, from, to string, criteria []s
 	}
 	items := tracker.CriteriaItems(t.Description)
 	for _, c := range criteria {
-		if left, err := tracker.FindQuoted(items, c); err == nil {
-			return fmt.Errorf("read back: %s still has %q", from, left)
+		if tracker.MayHave(items, c) {
+			return fmt.Errorf("read back: %s still has %q, or one that reads like it", from, c)
 		}
 	}
 	return nil

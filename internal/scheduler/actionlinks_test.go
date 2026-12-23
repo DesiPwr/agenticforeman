@@ -96,6 +96,23 @@ func TestADecisionActionMovesALinkedCriterion(t *testing.T) {
 
 const withoutExport = "Exports.\n\n## Acceptance criteria\n\n* A chargeback is recorded\n"
 
+// A decision action whose criterion the source may still have is not marked
+// applied because its target already has a matching one.
+func TestAnActionTheSourceStillHasIsNotApplied(t *testing.T) {
+	t.Parallel()
+	desc := "Specs.\n\n## Acceptance criteria\n\n* A chargeback is recorded\n* See the spec.\n* See the spec!\n"
+	r, at, s, id := actionRig(t, desc, store.TrackerAction{From: "XY-4076", To: "XY-4077", Criteria: []string{"See the spec"}})
+	at.dmu.Lock()
+	at.desc["XY-4077"] = dstDesc + "* See the spec\n"
+	at.dmu.Unlock()
+	if applyWith(t, r, s, id, "") {
+		t.Fatal("applied though XY-4076 may still have the criterion")
+	}
+	if got := applyErrorOf(t, r, id); !strings.Contains(got, "by hand") {
+		t.Errorf("apply error = %q, want what to do by hand", got)
+	}
+}
+
 // fileByHand does what the report asks: files XY-9001 with the linked
 // criterion and takes it off from, when the action moves it off one.
 func fileByHand(at *actionTracker, from string) {

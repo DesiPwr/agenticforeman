@@ -26,6 +26,13 @@ func FindQuoted(items []string, c string) (string, error) {
 	return loose[0], nil
 }
 
+// MayHave reports whether any item could be the criterion c quotes, one or
+// several: what must be false before c counts as gone from a ticket, where
+// a quote FindQuoted cannot settle must not read as removed.
+func MayHave(items []string, c string) bool {
+	return slices.ContainsFunc(items, func(i string) bool { return sameWords(i, c) })
+}
+
 // sameWords reports whether two criteria have the same words in order, and
 // link to the same places when both carry links.
 func sameWords(a, b string) bool {

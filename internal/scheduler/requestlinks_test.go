@@ -114,6 +114,39 @@ func TestARequestMadeByHandIsApplied(t *testing.T) {
 	}
 }
 
+const (
+	specA = "See [the spec](https://example.com/a)"
+	specB = "See [the spec](https://example.com/b)"
+)
+
+// A target that already has a matching criterion does not make a move done
+// by hand while the source may still have it: it is reported, not dropped.
+func TestARequestTheSourceStillHasIsNotTakenAsMadeByHand(t *testing.T) {
+	t.Parallel()
+	// Each leaves "See the spec" finding no one criterion of the source's.
+	for name, items := range map[string]string{
+		"the quote fits two":        "* " + specA + "\n* " + specB + "\n",
+		"it differs by punctuation": "* See the spec.\n",
+		"it differs by letter case": "* see the spec\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			src := "Specs.\n\n## Acceptance criteria\n\n* A chargeback is recorded\n" + items
+			ct, read := cmdTracker(t,
+				fakeCmdTicket{Key: "XY-4076", Title: "Chargebacks", Description: src, Status: "Todo"},
+				fakeCmdTicket{Key: "XY-4077", Title: "Search", Description: dstDesc + "* " + specA + "\n", Status: "Todo"})
+			_, d := applyRequestOn(t, ct, decision.Request{Ticket: "XY-4076", Summary: "Move", Criterion: "See the spec",
+				MoveTo: []string{"XY-4077"}, ProposedBy: "qa"})
+			if !d.AppliedAt.IsZero() || !strings.Contains(d.ApplyError, "by hand") {
+				t.Errorf("decision = %+v, want it open saying what to do by hand", d)
+			}
+			if got := read("XY-4076").Description; got != src {
+				t.Errorf("XY-4076 = %q, want it left alone", got)
+			}
+		})
+	}
+}
+
 // writesRefused is a command tracker that reads tickets and refuses every
 // write to their criteria and Requirements.
 type writesRefused struct{ *commandtracker.Tracker }
