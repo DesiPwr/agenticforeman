@@ -373,6 +373,9 @@ func holdStep(e store.Event, b eventBody) (api.TimelineStep, bool) {
 	case scheduler.EventCIStalled:
 		return step("stalled", "CI stalled", checksOf(b)+" still failed after the fix rounds."), true
 	case scheduler.EventCIHeld:
+		if b.Reason != "" {
+			return step("held", "CI held", b.Reason), true
+		}
 		return step("held", "CI held", checksOf(b)+" kept failing for infrastructure reasons after afm's reruns: "+whyOf(b)+"."), true
 	case scheduler.EventCINone:
 		if b.Allowed {
@@ -426,6 +429,8 @@ var appliedSteps = map[string][2]string{
 	// The answer went to the builder still running.
 	scheduler.StepDelivered: {"resumed", "Answer to decision %d delivered to the running builder"},
 	scheduler.StepOrdered:   {"planned", "Ordered by a blocks link for decision %d"},
+	// Its blocks link could not be written; a person adds it.
+	scheduler.StepOrderFailed: {"held", "Blocks link not written for decision %d"},
 	// Held until another ticket merges; afm resumes it then.
 	scheduler.StepWaitsMerge: {"planned", "Held until another ticket merges for decision %d"},
 	// Its follow-up needs a repo the run does not hold.
@@ -433,6 +438,10 @@ var appliedSteps = map[string][2]string{
 	// A review finding the answer waived; later reviews do not raise it
 	// as must-fix.
 	scheduler.StepWaived: {"planned", "Review finding waived by a person for decision %d"},
+	// It asked to waive a finding, and none open was named.
+	scheduler.StepNotWaived: {"planned", "No review finding waived for decision %d"},
+	// Its answer parks it, which only holds in the run that filed it.
+	scheduler.StepNotParked: {"planned", "Not parked by decision %d, filed in an earlier run"},
 }
 
 // appliedStep is one step of applying a person's decision, naming who

@@ -127,8 +127,7 @@ func (j *job) adapt(ctx context.Context, pauses []store.Pause) (github.PR, error
 	if err != nil {
 		return github.PR{}, err
 	}
-	j.comment(ctx, fmt.Sprintf("A contract this ticket builds against changed while pull request %s was open (%s). "+
-		"The builder adapted to the new version, the review gate passed again, and CI runs on the new commit.", pr.URL, pauseList(pauses)))
+	s.log.Info("adapted to a changed contract", "ticket", j.t.Key, "pr", pr.Number, "contracts", pauseList(pauses))
 	return pr, nil
 }
 

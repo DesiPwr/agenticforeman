@@ -199,8 +199,6 @@ func (s *Scheduler) makeChanges(ctx context.Context, w waitingPR, cr github.Chan
 	switch {
 	case err == nil:
 		s.replyOnReview(ctx, w.t.Key, pr.Number, changesReply(cr, summary, round, s.changeRounds()), reviewers(cr))
-		j.comment(ctx, fmt.Sprintf("%s asked for changes on pull request %s. The builder made them (round %d of %d), "+
-			"the review gate passed again, and afm asked for a re-review.", strings.Join(reviewers(cr), ", "), pr.URL, round, s.changeRounds()))
 		return result{key: w.t.Key, t: w.t, sb: j.sb, pr: &pr, session: j.session, ciRounds: w.ci.rounds, attempt: w.attempt}
 	case ctx.Err() != nil:
 		j.interrupt(ctx, err)

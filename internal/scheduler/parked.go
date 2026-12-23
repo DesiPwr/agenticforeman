@@ -87,8 +87,6 @@ func (s *Scheduler) park(ctx context.Context, l *loop, a *applying, key, reason 
 		detail += ": " + reason
 	}
 	s.applyStep(ctx, a, key, StepParked, detail+".")
-	a.changed[key] = append(a.changed[key], fmt.Sprintf("It was held for the decision and is parked out of run %d; "+
-		"it is built again only when a person brings it back (afm run --continue %d --ticket %s, or afm resume).", s.cfg.RunID, s.cfg.RunID, key))
 	s.log.Info("parked out of the run by a decision", "ticket", key, "decision", a.d.ID)
 }
 

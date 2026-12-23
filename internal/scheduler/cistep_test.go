@@ -247,13 +247,20 @@ func TestALocalOnlyCriterionNoRunCheckCanRunIsHeldForAPerson(t *testing.T) {
 	r.sandboxes.dir = e2eDispatchOnly(t)
 	qaLeavesForCI(t, r, review.CIStep{Criterion: "the new flows pass in the e2e suite", Check: "e2e"})
 	done := runAsync(context.Background(), s)
-	waitForTicket(t, r, "DEV-1", StateHeld, CILocalUnrunnableHold)
+	// The inbox and the timeline say which check and criterion held it.
+	const named = `check "e2e", criterion "the new flows pass in the e2e suite"`
+	waitForTicket(t, r, "DEV-1", StateHeld, CILocalUnrunnableHold+" ("+named+")")
 	if got := r.resumes(); len(got) != 0 {
 		t.Errorf("resumes = %q, want none: no builder can run the check", got)
 	}
 	if err := finish(t, done); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
+	evs, err := r.store.ListSubjectEvents(context.Background(), r.runID, "DEV-1", EventCIHeld)
+	if err != nil || len(evs) != 1 || !strings.Contains(evs[0].Body, `check \"e2e\"`) || !strings.Contains(evs[0].Body, "the new flows pass") {
+		t.Errorf("ci_held events = %+v, %v; want one naming %s", evs, err, named)
+	}
+	wantNoNotes(t, r, "DEV-1")
 }
 
 // The same check with a run check that runs it (here the run's own make

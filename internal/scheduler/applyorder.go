@@ -24,17 +24,14 @@ func (s *Scheduler) order(ctx context.Context, a *applying, o plan.Order) {
 	lk, ok := s.d.Tracker.(linker)
 	if !ok {
 		s.log.Warn("the tracker cannot link tickets; a person must add the blocks link", "link", link, "decision", a.d.ID)
-		a.changed[o.Ticket] = append(a.changed[o.Ticket],
-			fmt.Sprintf("It waits for %s to merge, but the tracker cannot link tickets: a person must link %s.", o.After, link))
+		s.applyStep(ctx, a, o.Ticket, StepOrderFailed, fmt.Sprintf("The tracker cannot link tickets: a person must link %s.", link))
 		return
 	}
 	if err := lk.Link(ctx, o.After, o.Ticket, tracker.LinkBlocks); err != nil {
 		s.log.Warn("write the order as a blocks link", "link", link, "decision", a.d.ID, "err", err)
-		a.changed[o.Ticket] = append(a.changed[o.Ticket],
-			fmt.Sprintf("It waits for %s to merge, but linking %s in the tracker failed: %v. A person must add it.", o.After, link, err))
+		s.applyStep(ctx, a, o.Ticket, StepOrderFailed, fmt.Sprintf("Linking %s in the tracker failed: %v. A person must add it.", link, err))
 		return
 	}
 	s.recordStep(ctx, appliedBody{Decision: a.d.ID, Ticket: o.Ticket, By: a.d.AnsweredBy, Step: StepOrdered, Link: link,
 		Detail: fmt.Sprintf("Linked %s in the tracker: it waits for %s to merge.", link, o.After)})
-	a.changed[o.Ticket] = append(a.changed[o.Ticket], fmt.Sprintf("It waits for %s to merge: the tracker now has %s.", o.After, link))
 }

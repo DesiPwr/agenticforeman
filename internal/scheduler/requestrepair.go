@@ -68,17 +68,10 @@ func (s *Scheduler) repairRequest(ctx context.Context, d store.PersonDecision, r
 		s.relateQuestion(ctx, d)
 		return true
 	}
-	applied := r.Ticket
-	if d.Answer == decision.RequestApply && filesTicket(r) {
-		key, ok := s.lostFiling(ctx, d, r)
-		if !ok {
-			return false
-		}
-		if key != "" {
-			applied = key
-		}
+	if d.Answer == decision.RequestApply && filesTicket(r) && !s.lostFiling(ctx, d, r) {
+		return false
 	}
-	s.closeQuestion(ctx, d, r.Ticket, applied)
+	s.closeQuestion(ctx, d, r.Ticket)
 	return true
 }
 
@@ -97,34 +90,34 @@ func (s *Scheduler) relateQuestion(ctx context.Context, d store.PersonDecision) 
 	}
 }
 
-// lostFiling is the ticket an applied request filed: as this afm recorded
-// it, or as an older afm said on the requester. When neither says one was,
-// the answer was lost, and the ticket is filed now. ok is false when that
-// filing fails. A requester whose comments cannot be read is not filed
+// lostFiling sees that an applied request filed its ticket: as this afm
+// recorded it, or as an older afm said on the requester. When neither says
+// one was, the answer was lost, and the ticket is filed now. It is false when
+// that filing fails. A requester whose comments cannot be read is not filed
 // again, as afm cannot tell.
-func (s *Scheduler) lostFiling(ctx context.Context, d store.PersonDecision, r decision.Request) (string, bool) {
-	if key := s.requestFiled(ctx, d.ID); key != "" {
-		return key, true
+func (s *Scheduler) lostFiling(ctx context.Context, d store.PersonDecision, r decision.Request) bool {
+	if s.requestFiled(ctx, d.ID) != "" {
+		return true
 	}
 	cl, ok := s.d.Tracker.(tracker.CommentLister)
 	if !ok {
-		return "", true
+		return true
 	}
 	cs, err := cl.Comments(ctx, r.Ticket)
 	if err != nil {
 		s.log.Warn("read the requester's comments to repair its ticket request", "ticket", r.Ticket, "err", err)
-		return "", true
+		return true
 	}
-	if key := olderFiled(cs, d.ID); key != "" {
-		return key, true
+	if olderFiled(cs, d.ID) != "" {
+		return true
 	}
 	key, err := s.fileRequested(ctx, d, r)
 	if err != nil {
 		s.log.Warn("file a ticket request's lost ticket; the next start tries again", "decision", d.ID, "err", err)
-		return "", false
+		return false
 	}
 	s.log.Info("filed the ticket an applied request lost", "decision", d.ID, "ticket", r.Ticket, "filed", key)
-	return key, true
+	return true
 }
 
 // olderFiled is the key an older afm's "afm filed <key>, ..." comment on

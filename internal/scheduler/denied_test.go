@@ -53,7 +53,7 @@ func TestAStallNamesTheToolTheAgentWasNotGranted(t *testing.T) {
 	if strings.Contains(reason, "unreachable") || strings.Contains(reason, "mcp__docs__search") {
 		t.Errorf("stall reason = %q, want no unreachable service and no other ticket's tool", reason)
 	}
-	if c := strings.Join(r.tracker.commentsOn("DEV-1"), "\n"); !strings.Contains(c, "mcp__pg__query was refused as not granted") {
+	if c := r.saidAll(t, "DEV-1"); !strings.Contains(c, "mcp__pg__query was refused as not granted") {
 		t.Errorf("comments = %q, want the stall naming the tool not granted", c)
 	}
 	evs, err := r.store.ListSubjectEvents(context.Background(), r.runID, "DEV-1", EventStalled)

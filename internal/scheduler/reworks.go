@@ -140,8 +140,6 @@ func (s *Scheduler) makeRework(ctx context.Context, w waitingPR, by []string, no
 	switch {
 	case err == nil:
 		s.replyOnReview(ctx, w.t.Key, pr.Number, reworkReply(who, summary, round, rounds), nil)
-		j.comment(ctx, fmt.Sprintf("%s sent pull request %s back to its builder. The builder made the changes (round %d of %d) "+
-			"and the review gate passed again.", who, pr.URL, round, rounds))
 		return result{key: w.t.Key, t: w.t, sb: j.sb, pr: &pr, session: j.session, ciRounds: w.ci.rounds, attempt: w.attempt}
 	case ctx.Err() != nil:
 		j.interrupt(ctx, err)

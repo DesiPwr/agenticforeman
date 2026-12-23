@@ -327,15 +327,13 @@ func (s *Scheduler) producerState(l *loop, key string) (int, string) {
 }
 
 // holdOrphan holds a consumer that would otherwise wait forever for a person,
-// with why, and says so on the ticket.
+// with why.
 func (s *Scheduler) holdOrphan(ctx context.Context, l *loop, key, why string) {
 	l.seen[key], l.orphans[key] = true, true
+	why += ". Freeze a contract for it, or change the plan, then run afm again."
+	s.stallEvent(ctx, key, EventStallHeld, stallBody{Reason: why, Decision: why})
 	s.save(ctx, store.Ticket{Key: key, State: StateHeld})
 	s.log.Warn("held for a person", "ticket", key, "reason", why)
-	if err := s.d.Tracker.Comment(context.WithoutCancel(ctx), key, "afm is holding this ticket for a person: "+why+
-		". Freeze a contract for it, or change the plan, then run afm again."); err != nil {
-		s.log.Warn("comment", "ticket", key, "err", err)
-	}
 }
 
 // builtOnBase are the surfaces the ticket consumes that it builds against as

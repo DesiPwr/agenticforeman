@@ -45,7 +45,7 @@ func bounceFixture(t *testing.T, said []tracker.Comment) (*backendFixture, store
 }
 
 // A tester moves DEV-40 to QA Failed with two comments after afm's merge
-// comment. The sweep puts it back in the ready status, says so on the
+// comment. The sweep puts it back in the ready status, says nothing on the
 // ticket, keeps the comments for the next run's builder and shows the
 // bounce on the ticket's timeline. A second sweep does nothing more.
 func TestSweepSendsATicketQAFailedBackToItsBuilder(t *testing.T) {
@@ -63,8 +63,8 @@ func TestSweepSendsATicketQAFailedBackToItsBuilder(t *testing.T) {
 	if want := []string{"DEV-40 to Todo"}; !slices.Equal(tr.moves, want) {
 		t.Errorf("tracker moves = %q, want %q", tr.moves, want)
 	}
-	if len(tr.comments) != 1 || !strings.Contains(tr.comments[0], "afm picked it up") {
-		t.Errorf("tracker comments = %q, want one saying afm picked it up", tr.comments)
+	if len(tr.comments) != 0 {
+		t.Errorf("tracker comments = %q, want none", tr.comments)
 	}
 	checkTessResume(t, f.st, done.ID)
 	checkBounceStep(t, f.b, done.ID)

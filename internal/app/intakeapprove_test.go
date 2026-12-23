@@ -102,8 +102,7 @@ func TestApproveEditRewritesAnUnstartedTicket(t *testing.T) {
 	if len(ed.comments) != 1 {
 		t.Fatalf("comments = %q, want one", ed.comments)
 	}
-	for _, want := range []string{"BILL-20: ", "prd-billing v1.4", "prd-billing@v1.3#4.2.1.s1", "Was: The total is the sum of lines.",
-		"Now: The total is the sum of lines, less discounts."} {
+	for _, want := range []string{"BILL-20: ", "prd-billing v1.4", "acceptance criteria were updated"} {
 		if !strings.Contains(ed.comments[0], want) {
 			t.Errorf("comment lacks %q:\n%s", want, ed.comments[0])
 		}
@@ -245,20 +244,18 @@ func (c commentOnly) Comment(ctx context.Context, key, body string) error {
 	return c.f.Comment(ctx, key, body)
 }
 
-// A tracker that cannot rewrite criteria gets them in the comment, and the
-// answer leaves them for a person.
 // A description a person edited in the tracker is kept when a later
 // version rewrites the ticket's criteria, unless the change itself
-// rewrites it (here, a clause id it names); the answer and the comment say
-// which.
+// rewrites it (here, a clause id it names); the answer says which, and the
+// comment names the new id only when the description changed.
 func TestApproveEditKeepsAnEditedDescription(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name, story, want, says string
 	}{
-		{"kept", "As a clerk, I want totals (edited by Ann).", api.DescriptionKept, "Its description was kept as it is in the tracker"},
+		{"kept", "As a clerk, I want totals (edited by Ann).", api.DescriptionKept, "Its acceptance criteria were updated to match."},
 		{"rewritten by the change", "As a clerk, I want totals; see prd-billing@v1.3#4.2.1.s1.", api.DescriptionRewritten,
-			"The change also rewrote its description"},
+			"Its description now names prd-billing@v1.4#4.2.1.s1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -293,6 +290,8 @@ func checkEditedDescription(t *testing.T, story, want, says string) {
 	}
 }
 
+// A tracker that cannot rewrite criteria gets the change asked for in the
+// comment, and the answer leaves it for a person.
 func TestApproveEditOnATrackerThatCannotRewrite(t *testing.T) {
 	t.Parallel()
 	b, ed, p := unstartedFixture(t)
@@ -304,9 +303,9 @@ func TestApproveEditOnATrackerThatCannotRewrite(t *testing.T) {
 	if got.Tracker == nil || !strings.Contains(got.Tracker.Problem, "cannot rewrite") {
 		t.Errorf("tracker = %+v, want the problem", got.Tracker)
 	}
-	if len(ed.comments) != 1 || !strings.Contains(ed.comments[0], "* The total is the sum of lines, less discounts.") ||
+	if len(ed.comments) != 1 || !strings.Contains(ed.comments[0], `"The total is the sum of lines, less discounts."`) ||
 		!strings.Contains(ed.comments[0], "a person approved") {
-		t.Errorf("comments = %q, want the new criteria", ed.comments)
+		t.Errorf("comments = %q, want the new criterion asked for", ed.comments)
 	}
 }
 

@@ -36,7 +36,7 @@ func endedBounce(t *testing.T, state, status string) (*rerunFixture, *fakeBounce
 // A ticket QA sends back whose newest run stopped or finished is built
 // again at once: afm starts a run of it alone on that run's
 // approved plan, which takes the bounce with the tester's comments, and
-// the bounce names that run on the ticket, its timeline and Home.
+// the bounce names that run on the ticket's timeline and Home.
 func TestABounceIntoAnEndedRunStartsARunOfIt(t *testing.T) {
 	t.Parallel()
 	for _, state := range []string{store.RunStopped, store.RunFinished} {
@@ -63,8 +63,8 @@ func checkBounceIntoEndedRun(t *testing.T, state string) {
 		t.Fatalf("latest run = %+v, %v; want a new run", latest, err)
 	}
 	to := itoa(latest.ID)
-	if len(tr.comments) != 1 || !strings.Contains(tr.comments[0], "run "+to) {
-		t.Errorf("tracker comments = %q, want one naming run %s", tr.comments, to)
+	if len(tr.comments) != 0 {
+		t.Errorf("tracker comments = %q, want none", tr.comments)
 	}
 	checkBouncedTo(t, f.b, f.ended.ID, "run "+to)
 	taken, err := f.st.TakeResume(ctx, latest.ID, "DEV-50")

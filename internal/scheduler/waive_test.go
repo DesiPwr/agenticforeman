@@ -83,10 +83,11 @@ func TestADecisionAnswerWaivesAReviewFinding(t *testing.T) {
 	if !strings.Contains(body, "Waived by a person") || !strings.Contains(body, "accept the edit, waive the finding") || !strings.Contains(body, ciFinding.File) {
 		t.Errorf("pull request body lacks the waived finding:\n%s", body)
 	}
-	cs := r.tracker.commentsOn("DEV-138")
+	cs := r.said(t, "DEV-138")
 	if !slices.ContainsFunc(cs, func(c string) bool { return strings.Contains(c, "Waived") && strings.Contains(c, ciFinding.File) }) {
-		t.Errorf("comments on DEV-138 = %q, want one saying the finding was waived", cs)
+		t.Errorf("DEV-138's timeline = %q, want the finding waived", cs)
 	}
+	wantNoNotes(t, r, "DEV-138")
 }
 
 // The same through a resume note: afm resume keeps the waiver the note
@@ -133,8 +134,8 @@ func TestWaivedSay(t *testing.T) {
 	}
 }
 
-// An answer that names no open finding waives nothing, and the ticket
-// says so.
+// An answer that names no open finding waives nothing, and the ticket's
+// timeline says so.
 func TestADecisionAnswerNamingNoFindingWaivesNothing(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -159,8 +160,9 @@ func TestADecisionAnswerNamingNoFindingWaivesNothing(t *testing.T) {
 	if ws, _ := r.store.ReviewWaivers(ctx, "DEV-138"); len(ws) != 0 {
 		t.Errorf("waivers = %+v, want none", ws)
 	}
-	cs := r.tracker.commentsOn("DEV-138")
+	cs := r.said(t, "DEV-138")
 	if !slices.ContainsFunc(cs, func(c string) bool { return strings.Contains(c, "nothing was waived") }) {
-		t.Errorf("comments on DEV-138 = %q, want one saying nothing was waived", cs)
+		t.Errorf("DEV-138's timeline = %q, want it saying nothing was waived", cs)
 	}
+	wantNoNotes(t, r, "DEV-138")
 }

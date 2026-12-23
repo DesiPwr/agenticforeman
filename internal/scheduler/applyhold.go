@@ -27,8 +27,9 @@ func (s *Scheduler) applyHold(ctx context.Context, l *loop, a *applying, out pla
 		return
 	}
 	if a.d.RunID != s.cfg.RunID {
-		a.changed[key] = append(a.changed[key], fmt.Sprintf("The answer parks it, but decision %d was filed in run %d: a park does not follow it into run %d, "+
-			"whose plan and tracker links decide its waits.", a.d.ID, a.d.RunID, s.cfg.RunID))
+		s.applyStep(ctx, a, key, StepNotParked, fmt.Sprintf("The answer parks it, but decision %d was filed in run %d: "+
+			"a park does not follow it into run %d, whose plan and tracker links decide its waits.", a.d.ID, a.d.RunID, s.cfg.RunID))
+		s.log.Info("not parked: the decision was filed in an earlier run", "ticket", key, "decision", a.d.ID, "filed_in", a.d.RunID)
 		s.resumeHeld(ctx, l, a, key, out.Reason)
 		return
 	}

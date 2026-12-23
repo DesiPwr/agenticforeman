@@ -128,11 +128,7 @@ func (s *Scheduler) waitOnNeeds(ctx context.Context, l *loop, r *result) bool {
 	l.needs[key] = append(l.needs[key], open...)
 	delete(l.seen, key)
 	names := strings.Join(open, ", ")
-	// The comment goes first, so whoever sees the ticket waiting also finds
-	// the tracker saying why.
-	s.comment(ctx, key, fmt.Sprintf("afm put this ticket back to wait: its builder needs code from %s, which is in this plan and not merged yet. "+
-		"It waits for %s to merge, then builds again on its kept worktree %s with the base merged in.", names, names, r.sb.Dir))
 	s.mergesFirst(ctx, l, key)
-	s.log.Info("waits for a merge its builder needs", "ticket", key, "needs", open)
+	s.log.Info("waits for a merge its builder needs", "ticket", key, "needs", names, "worktree", r.sb.Dir)
 	return true
 }
