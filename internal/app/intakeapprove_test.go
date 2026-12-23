@@ -123,14 +123,72 @@ func TestApproveEditReportsAFailedReadBack(t *testing.T) {
 	}
 }
 
-// Approving an edit on a ticket whose pull request merged edits nothing on
-// it: afm creates a ticket carrying only the changed clause.
-func TestApproveEditOnAMergedTicketProposesAFollowUp(t *testing.T) {
+// A ticket merged once and since sent back to To Do, as when QA fails it, is
+// open again: it is edited where it is and gets no follow-up.
+func TestApproveEditOnAReopenedTicketEditsIt(t *testing.T) {
 	t.Parallel()
+	for _, status := range []string{"Todo", "In Progress", "QA Failed"} {
+		t.Run(status, func(t *testing.T) {
+			t.Parallel()
+			checkReopened(t, status)
+		})
+	}
+}
+
+// checkReopened approves the v1.4 edit on BILL-12, merged and in status,
+// and checks it was edited and nothing was drafted.
+func checkReopened(t *testing.T, status string) {
+	t.Helper()
+	b, _ := deltaFixture(t)
+	b.cfg.Pack.Statuses.QAFailed = "QA Failed"
+	ctx := context.Background()
+	old := "## Acceptance criteria\n\n* The total is the sum of lines.\n"
+	ed := &fakeEditor{tickets: map[string]tracker.Ticket{"BILL-12": {Key: "BILL-12", Status: status, Description: old}}}
+	b.cfg.Editor = func() (ticketEditor, error) { return ed, nil }
+	d, err := b.Intake(ctx, api.IntakeRequest{Name: "prd-billing", Epic: "DEV-10", Format: "markdown", Text: billing14, DeltaFrom: "1.3", By: "ann"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The epic's page says the same before anyone approves.
+	if a := b.changeAction(ctx, d.Delta.Proposals[0], map[string]string{"BILL-12": status}); a != api.ChangeEdit {
+		t.Errorf("change action = %q, want %q", a, api.ChangeEdit)
+	}
+	got, err := b.ApproveProposal(ctx, d.Delta.Proposals[0].ID, api.ApproveRequest{By: "ann"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Tracker == nil || got.Tracker.Action != api.TrackerUpdated || got.Tracker.Created != "" {
+		t.Fatalf("tracker = %+v, want BILL-12 updated", got.Tracker)
+	}
+	want := []string{"The total is the sum of lines, less discounts."}
+	if c := tracker.CriteriaItems(ed.tickets["BILL-12"].Description); !slices.Equal(c, want) {
+		t.Errorf("criteria = %q, want %q", c, want)
+	}
+	if ds, err := b.st.IntakeDrafts(ctx, d.ID); err != nil || len(ds) != 0 {
+		t.Errorf("drafts = %+v, %v; want none", ds, err)
+	}
+}
+
+// Approving an edit on a ticket the tracker says is done edits nothing on
+// it: afm creates a ticket carrying only the changed clause.
+func TestApproveEditOnAFinishedTicketProposesAFollowUp(t *testing.T) {
+	t.Parallel()
+	for _, status := range []string{"Done", "Ready for QA"} {
+		t.Run(status, func(t *testing.T) {
+			t.Parallel()
+			checkFollowUp(t, status)
+		})
+	}
+}
+
+// checkFollowUp approves the v1.4 edit on BILL-12, merged and in status,
+// and checks it got a follow-up instead of an edit.
+func checkFollowUp(t *testing.T, status string) {
+	t.Helper()
 	b, _ := deltaFixture(t)
 	ctx := context.Background()
 	old := "## Acceptance criteria\n\n* The total is the sum of lines.\n"
-	ed := &fakeEditor{tickets: map[string]tracker.Ticket{"BILL-12": {Key: "BILL-12", Status: "Todo", Description: old}}}
+	ed := &fakeEditor{tickets: map[string]tracker.Ticket{"BILL-12": {Key: "BILL-12", Status: status, Description: old}}}
 	b.cfg.Editor = func() (ticketEditor, error) { return ed, nil }
 	d, err := b.Intake(ctx, api.IntakeRequest{Name: "prd-billing", Epic: "DEV-10", Format: "markdown", Text: billing14, DeltaFrom: "1.3", By: "ann"})
 	if err != nil {
@@ -177,8 +235,8 @@ func TestApproveEditOnATicketInQAProposesAFollowUp(t *testing.T) {
 	}
 }
 
-// A ticket in progress is not edited beneath its builder: it gets a
-// follow-up, as finished work does, and its builder is told what changed.
+// A ticket in progress is open, so it is edited where it is, and its
+// builder is told what changed.
 func TestApproveEditOnATicketInProgressTellsItsBuilder(t *testing.T) {
 	t.Parallel()
 	b, ed, p := unstartedFixture(t)
@@ -190,8 +248,8 @@ func TestApproveEditOnATicketInProgressTellsItsBuilder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Tracker == nil || got.Tracker.Action != api.TrackerFollowUp || !got.Tracker.Told || len(ed.writes) != 0 {
-		t.Fatalf("tracker = %+v, writes %q; want a follow-up, no edit, and the builder told", got.Tracker, ed.writes)
+	if got.Tracker == nil || got.Tracker.Action != api.TrackerUpdated || !got.Tracker.Told || len(ed.writes) != 1 {
+		t.Fatalf("tracker = %+v, writes %q; want the ticket edited and the builder told", got.Tracker, ed.writes)
 	}
 	ms, err := b.st.Inbox(context.Background(), run.ID, "builder-BILL-20")
 	if err != nil || len(ms) != 1 || !strings.Contains(ms[0].Body, "less discounts") {

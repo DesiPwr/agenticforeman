@@ -97,7 +97,7 @@ func TestIntakeDeltaCommands(t *testing.T) {
 		{name: "approve rewrites", args: []string{"intake", "approve", "10"}, wantCall: "approve 10 ticket=",
 			wantOut: []string{"BILL-12 carries prd@v1.4#1.s1.", "Rewrote BILL-12's criteria in the tracker (Todo), read them back, and commented the change."}},
 		{name: "approve follows up", args: []string{"intake", "approve", "11"}, wantCall: "approve 11 ticket=",
-			wantOut: []string{"BILL-12 is started or finished (Done), so it was not edited.",
+			wantOut: []string{"BILL-12 is finished (Done), so it was not edited.",
 				"Created BILL-30 in the tracker.", "BILL-30 was left unassigned: the epic DEV-10 has no assignee"}},
 		{name: "approve creates", args: []string{"intake", "approve", "14"}, wantCall: "approve 14 ticket=",
 			wantOut: []string{"Approved proposal 14: BILL-12 carries prd@v1.4#1.s1.", "Created BILL-31 in the tracker."}},

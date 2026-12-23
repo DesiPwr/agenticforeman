@@ -70,8 +70,8 @@ type Proposal struct {
 }
 
 // What approving a proposal did in the tracker: rewrote the ticket's
-// criteria, created a follow-up ticket instead because its work is started
-// or finished, created a ticket for a clause no ticket carries, only
+// criteria, created a follow-up ticket instead because its work is
+// finished, created a ticket for a clause no ticket carries, only
 // commented, or nothing.
 const (
 	TrackerUpdated   = "updated"
