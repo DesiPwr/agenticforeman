@@ -24,6 +24,10 @@ func TestMarkdownReadsNoClauseFromFootnotes(t *testing.T) {
 		{"source, story and test reference", exportDoc, exports},
 		{"a wrapped source paragraph", "## 1.1 X\n\nLists export.\n\nSource: a call\nwith the owner. And a mail.\n", one},
 		{"a label on its own line", "## 1.1 X\n\nLists export.\n\n**Source:**\nA call. A mail.\n\n**Serves story**:\n3.2\n", one},
+		{"a label on its own line right under its requirement",
+			"## 1.1 X\n\nLists export.\n**Source:**\nA call. A mail.\n", one},
+		{"a plain label on its own line right under its requirement",
+			"## 1.1 X\n\nLists export.\nServes story:\n3.2\n", one},
 		{"a test reference right under its requirement", "## 1.1 X\n\nLists export\n`(test 1.1)`\n",
 			[]Clause{c("1.1", 1, "", "Lists export")}},
 		{"a test reference as a list item", "## 1.1 X\n\nLists export.\n\n- `(tests 1.1)`\n", one},
@@ -55,8 +59,7 @@ func TestDiffIgnoresFootnotesKeptByAnEarlierRead(t *testing.T) {
 		c("2.1", 2, "Source", "*(asked by the product owner)*"),
 		c("2.1", 3, "Serves story", "3.2"),
 		c("2.1", 4, "", "`(tests 2.1, 2.2)`"),
-		c("2.1", 5, "", "**Source:** a call."),
-		c("2.1", 6, "Scope", "All tenants."),
+		c("2.1", 5, "Scope", "All tenants."),
 	}
 	upd := []Clause{
 		c("2.1", 1, "", "A visitor can export the list."),

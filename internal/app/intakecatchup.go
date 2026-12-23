@@ -81,12 +81,12 @@ func (b *backend) dropOldFootnote(ctx context.Context, ticket, clause string, d 
 	if err != nil {
 		return false, err //nolint:wrapcheck // the store says what it was doing
 	}
-	kept, err := b.keptClauses(ctx, d.ID)
+	_, footnotes, err := b.partKept(ctx, d.ID)
 	if err != nil {
 		return false, err
 	}
-	if !slices.ContainsFunc(kept, func(c intake.Clause) bool {
-		return intake.Footnote(c) && intake.ClauseID(d.Name, d.Version, c) == clause
+	if !slices.ContainsFunc(footnotes, func(c intake.Clause) bool {
+		return intake.ClauseID(d.Name, d.Version, c) == clause
 	}) {
 		return false, nil
 	}
