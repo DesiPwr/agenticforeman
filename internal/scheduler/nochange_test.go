@@ -16,7 +16,7 @@ import (
 // keeping what it was told.
 type noChangeShipper struct {
 	*fakeShipper
-	recordErr, moveErr error
+	recordErr error
 
 	mu       sync.Mutex
 	recorded []string
@@ -34,7 +34,20 @@ func (s *noChangeShipper) FinishMerge(_ context.Context, u ship.Unmoved) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.finished = append(s.finished, u)
-	return s.moveErr
+	return nil
+}
+
+// check checks what was first recorded and every ticket finished.
+func (s *noChangeShipper) check(t *testing.T, recorded string, finished []ship.Unmoved) {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.recorded) == 0 || s.recorded[0] != recorded {
+		t.Errorf("recorded = %v, want %q", s.recorded, recorded)
+	}
+	if fmt.Sprint(s.finished) != fmt.Sprint(finished) {
+		t.Errorf("finished = %+v, want %+v", s.finished, finished)
+	}
 }
 
 // A worker's ticket that changed no file is recorded and finished too; one
@@ -45,9 +58,9 @@ func TestAWorkerTicketWithNoFileChanged(t *testing.T) {
 		name      string
 		recordErr error
 		state     string
-		finished  int
+		finishes  bool
 	}{
-		{name: "recorded", state: StateDone, finished: 1},
+		{name: "recorded", state: StateDone, finishes: true},
 		{name: "record fails", recordErr: errors.New("tracker down"), state: StateStalled},
 	}
 	for _, tt := range tests {
@@ -70,17 +83,12 @@ func TestAWorkerTicketWithNoFileChanged(t *testing.T) {
 					t.Fatalf("Run: %v", err)
 				}
 			}
-			sh.mu.Lock()
-			defer sh.mu.Unlock()
-			if want := key + ": chore: ran it"; len(sh.recorded) == 0 || sh.recorded[0] != want {
-				t.Errorf("recorded = %v, want %q", sh.recorded, want)
+			var finished []ship.Unmoved
+			if tt.finishes {
+				// Whichever ticket the worker was given.
+				finished = []ship.Unmoved{{Merged: ship.Merged{Key: key}, NoChange: true}}
 			}
-			if tt.state != StateDone {
-				return
-			}
-			if len(sh.finished) != tt.finished || !sh.finished[0].NoChange || sh.finished[0].Key != key {
-				t.Errorf("finished = %+v", sh.finished)
-			}
+			sh.check(t, key+": chore: ran it", finished)
 			if tk := r.ticket(t, key); tk.PR != 0 {
 				t.Errorf("%s has pull request %d, want none", key, tk.PR)
 			}
@@ -105,25 +113,68 @@ func builderGit(dir string, args ...string) error {
 	return nil
 }
 
+// noChangeRun is DEV-1 built by build in a real repo, shipped by a real
+// publisher that reads whether any file changed.
+type noChangeRun struct {
+	r    *rig
+	repo *realRepo
+	done chan error
+}
+
+func startNoChangeRun(ctx context.Context, t *testing.T, build func(dir string) error) noChangeRun {
+	t.Helper()
+	repo := newRealRepo(t, "o/api")
+	r := newRig(t, "DEV-1")
+	r.builder.onStart = func(key string) {
+		if err := build(worktreeOf(repo, key)); err != nil {
+			t.Errorf("build %s: %v", key, err)
+		}
+	}
+	s := oneRepoScheduler(t, r, repo)
+	pub, err := ship.New(r.tracker, repo.gh, github.Push, ship.Config{Base: "main", Remote: "origin",
+		ReviewState: "In Review", DoneState: "Done", Unchanged: ship.GitUnchanged("origin/main")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.d.Shipper = pub
+	return noChangeRun{r: r, repo: repo, done: runAsync(ctx, s)}
+}
+
+// ended waits for the run to end with DEV-1 done, with pull request pr, and
+// returns its comments.
+func (n noChangeRun) ended(t *testing.T, pr int) string {
+	t.Helper()
+	if err := finish(t, n.done); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if got := n.repo.gh.count(); got != pr {
+		t.Fatalf("pull requests opened = %d, want %d", got, pr)
+	}
+	if tk := n.r.ticket(t, "DEV-1"); tk.State != StateDone || tk.PR != pr {
+		t.Errorf("DEV-1 = %s with pull request %d, want done with %d", tk.State, tk.PR, pr)
+	}
+	if st := n.r.tracker.stateOf("DEV-1"); st != "Done" {
+		t.Errorf("tracker state = %s, want Done", st)
+	}
+	return strings.Join(n.r.tracker.commentsOn("DEV-1"), "\n---\n")
+}
+
+const opsRecord = "chore(ops): ran the repair (DEV-1)\n\nrepaired 3 rows on staging"
+
 func TestABranchWithNoFileChangedOpensNoPullRequestAndFinishesTheTicket(t *testing.T) {
 	t.Parallel()
-	const record = "chore(ops): ran the repair (DEV-1)\n\nrepaired 3 rows on staging"
 	tests := []struct {
 		name  string
 		build func(dir string) error
-		prs   int
 	}{
 		{name: "empty commits", build: func(dir string) error {
-			return builderGit(dir, "commit", "-q", "--allow-empty", "-m", record)
+			return builderGit(dir, "commit", "-q", "--allow-empty", "-m", opsRecord)
 		}},
 		{name: "a change that was reverted", build: func(dir string) error {
-			if err := commitIn(dir, "app.txt", "v1\n", record); err != nil {
+			if err := commitIn(dir, "app.txt", "v1\n", opsRecord); err != nil {
 				return err
 			}
 			return builderGit(dir, "revert", "--no-edit", "HEAD")
-		}},
-		{name: "one file changed", prs: 1, build: func(dir string) error {
-			return commitIn(dir, "app.txt", "v1\n", "feat(app): first cut (DEV-1)")
 		}},
 	}
 	for _, tt := range tests {
@@ -131,50 +182,7 @@ func TestABranchWithNoFileChangedOpensNoPullRequestAndFinishesTheTicket(t *testi
 			t.Parallel()
 			ctx, cancel := context.WithTimeout(context.Background(), 3*waitLimit)
 			defer cancel()
-			repo := newRealRepo(t, "o/api")
-			r := newRig(t, "DEV-1")
-			r.builder.onStart = func(key string) {
-				if err := tt.build(worktreeOf(repo, key)); err != nil {
-					t.Errorf("build %s: %v", key, err)
-				}
-			}
-			s := oneRepoScheduler(t, r, repo)
-			pub, err := ship.New(r.tracker, repo.gh, github.Push, ship.Config{Base: "main", Remote: "origin",
-				ReviewState: "In Review", DoneState: "Done", Unchanged: ship.GitUnchanged("origin/main")})
-			if err != nil {
-				t.Fatal(err)
-			}
-			s.d.Shipper = pub
-			done := runAsync(ctx, s)
-			if tt.prs > 0 {
-				waitLong(t, "the pull request", func() bool {
-					tk, err := r.store.GetTicket(ctx, r.runID, "DEV-1")
-					return err == nil && tk.State == StateReview
-				})
-				if st := r.tracker.stateOf("DEV-1"); st != "In Review" {
-					t.Errorf("tracker state = %s, want In Review", st)
-				}
-				repo.gh.merge(t, "DEV-1")
-			}
-			if err := finish(t, done); err != nil {
-				t.Fatalf("Run: %v", err)
-			}
-			if n := repo.gh.count(); n != tt.prs {
-				t.Fatalf("pull requests opened = %d, want %d", n, tt.prs)
-			}
-			if tk := r.ticket(t, "DEV-1"); tk.State != StateDone || tk.PR != tt.prs {
-				t.Errorf("DEV-1 = %s with pull request %d, want done with %d", tk.State, tk.PR, tt.prs)
-			}
-			if st := r.tracker.stateOf("DEV-1"); st != "Done" {
-				t.Errorf("tracker state = %s, want Done", st)
-			}
-			comments := strings.Join(r.tracker.commentsOn("DEV-1"), "\n---\n")
-			if tt.prs > 0 {
-				if strings.Contains(comments, "No code changed") {
-					t.Errorf("comments = %q, want none saying no code changed", comments)
-				}
-				return
-			}
+			comments := startNoChangeRun(ctx, t, tt.build).ended(t, 0)
 			for _, want := range []string{"No code changed", "repaired 3 rows on staging", "did it"} {
 				if !strings.Contains(comments, want) {
 					t.Errorf("comments = %q, want them to hold %q", comments, want)
@@ -184,5 +192,22 @@ func TestABranchWithNoFileChangedOpensNoPullRequestAndFinishesTheTicket(t *testi
 				t.Errorf("comments = %q, want no pull request named", comments)
 			}
 		})
+	}
+}
+
+func TestABranchWithAFileChangedPublishesAsBefore(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*waitLimit)
+	defer cancel()
+	n := startNoChangeRun(ctx, t, func(dir string) error {
+		return commitIn(dir, "app.txt", "v1\n", "feat(app): first cut (DEV-1)")
+	})
+	waitForState(t, n.r, "DEV-1", StateReview)
+	if st := n.r.tracker.stateOf("DEV-1"); st != "In Review" {
+		t.Errorf("tracker state = %s, want In Review", st)
+	}
+	n.repo.gh.merge(t, "DEV-1")
+	if comments := n.ended(t, 1); strings.Contains(comments, "No code changed") {
+		t.Errorf("comments = %q, want none saying no code changed", comments)
 	}
 }

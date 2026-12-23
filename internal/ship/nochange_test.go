@@ -37,16 +37,7 @@ func TestPublishRefusesABranchWithNoFileChangedOnlyWhenItHasNoPullRequest(t *tes
 				host.open[work.Branch] = github.PR{Number: 3, Draft: true}
 			}
 			_, err := p.Publish(context.Background(), ticket, work)
-			if got := errText(err); !strings.Contains(got, tt.wantErr) || (tt.wantErr == "") != (err == nil) {
-				t.Fatalf("Publish = %v, want %q", err, tt.wantErr)
-			}
-			var none *NoChange
-			if got := errors.As(err, &none); got != tt.wantNone {
-				t.Fatalf("Publish = %v, want a NoChange: %v", err, tt.wantNone)
-			}
-			if none != nil && (none.Branch != work.Branch || none.Summary != work.Summary || !slices.Equal(none.Commits, []string{"chore: ran it"})) {
-				t.Errorf("NoChange = %+v", none)
-			}
+			checkRefusal(t, err, tt.wantErr, tt.wantNone)
 			if len(host.created) != tt.wantPRs || len(*pushes) != tt.wantPushs {
 				t.Errorf("created %d and pushed %d, want %d and %d", len(host.created), len(*pushes), tt.wantPRs, tt.wantPushs)
 			}
@@ -54,6 +45,22 @@ func TestPublishRefusesABranchWithNoFileChangedOnlyWhenItHasNoPullRequest(t *tes
 				t.Errorf("moves = %v, want none", tr.moves)
 			}
 		})
+	}
+}
+
+// checkRefusal checks Publish's error holds want, none for none, and is a
+// NoChange of work's branch when isNone says so.
+func checkRefusal(t *testing.T, err error, want string, isNone bool) {
+	t.Helper()
+	if got := errText(err); !strings.Contains(got, want) || (want == "") != (err == nil) {
+		t.Fatalf("Publish = %v, want %q", err, want)
+	}
+	var none *NoChange
+	if got := errors.As(err, &none); got != isNone {
+		t.Fatalf("Publish = %v, want a NoChange: %v", err, isNone)
+	}
+	if none != nil && (none.Branch != work.Branch || none.Summary != work.Summary || !slices.Equal(none.Commits, []string{"chore: ran it"})) {
+		t.Errorf("NoChange = %+v", none)
 	}
 }
 

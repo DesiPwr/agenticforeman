@@ -12,6 +12,7 @@ import (
 	"github.com/DesiPwr/agenticforeman/internal/github"
 	"github.com/DesiPwr/agenticforeman/internal/hub"
 	"github.com/DesiPwr/agenticforeman/internal/scheduler"
+	"github.com/DesiPwr/agenticforeman/internal/ship"
 	"github.com/DesiPwr/agenticforeman/internal/store"
 	"github.com/DesiPwr/agenticforeman/internal/tracker"
 	"github.com/DesiPwr/agenticforeman/internal/workerproto"
@@ -346,6 +347,9 @@ func (w *RunWorkers) publishPR(ctx context.Context, t tracker.Ticket, res worker
 		w.retitleKept(ctx, t, open.Number, res.Head)
 		return w.keep(ctx, t, res, workerproto.EarlierWork{Branch: branch, PR: open.Number, URL: open.URL}), nil
 	}
+	if err := w.unchanged(ctx, res, branch); err != nil {
+		return github.PR{}, fmt.Errorf("publish %s: %w", t.Key, err)
+	}
 	title, err := w.title(ctx, prs, t, res.Head)
 	if err != nil {
 		return github.PR{}, fmt.Errorf("publish %s: %w", t.Key, err)
@@ -360,6 +364,23 @@ func (w *RunWorkers) publishPR(ctx context.Context, t tracker.Ticket, res worker
 		w.d.cfg.Log.Warn("end a built ticket's lease", "ticket", t.Key, "err", err)
 	}
 	return pr, nil
+}
+
+// unchanged returns a *ship.NoChange for a pushed branch that differs from
+// the base by no file, which gets no pull request; nil when it has changes,
+// or the run reads none.
+func (w *RunWorkers) unchanged(ctx context.Context, res workerproto.Result, branch string) error {
+	if w.run.Unchanged == nil {
+		return nil
+	}
+	commits, same, err := w.run.Unchanged(ctx, branch, res.Head)
+	if err != nil {
+		return err
+	}
+	if !same {
+		return nil
+	}
+	return &ship.NoChange{Branch: branch, Summary: res.Why, Commits: commits}
 }
 
 // OpenFinder finds the pull request open from a branch. *github.Client is

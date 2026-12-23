@@ -141,6 +141,9 @@ func TestAWorkerRunCarriesTheRunsSettings(t *testing.T) {
 		t.Errorf("brief = %q; want its branch and commit shape", brief)
 	}
 	checkWorkerChecks(t, r)
+	if r.Unchanged == nil {
+		t.Error("a worker run reads no pushed branch for having no file changed")
+	}
 	if r.CommitShape != p.Git.CommitShape() || r.Stack != nil {
 		t.Errorf("commit shape %q, stack %+v; want the pack's shape and no stack", r.CommitShape, r.Stack)
 	}

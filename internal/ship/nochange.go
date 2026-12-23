@@ -55,7 +55,7 @@ func truncate(s string, n int) string {
 }
 
 // unchanged returns a *NoChange for a branch that differs from the base by
-// no file; nil when it has changes, or nothing reads them.
+// no file; nil when it has changes, or when nothing reads them.
 func (p *Publisher) unchanged(ctx context.Context, w Work) error {
 	if p.cfg.Unchanged == nil {
 		return nil

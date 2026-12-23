@@ -157,6 +157,10 @@ func New(tracker Tracker, host Host, push PushFunc, cfg Config) (*Publisher, err
 // Checks reports whether a check runs before every push.
 func (p *Publisher) Checks() bool { return p.cfg.Check != nil }
 
+// SkipsUnchanged reports whether a branch with no file changed is refused a
+// pull request.
+func (p *Publisher) SkipsUnchanged() bool { return p.cfg.Unchanged != nil }
+
 // Publish pushes the ticket's branch, opens its pull request as a draft (or
 // finds the one already open), and moves the ticket to the review state.
 // An open pull request ready for review is made a draft before the push,
@@ -174,12 +178,6 @@ func (p *Publisher) Publish(ctx context.Context, t Ticket, w Work) (github.PR, e
 	pr, found, err := p.openFor(ctx, t.Key, w)
 	if err != nil {
 		return pr, err
-	}
-	// A ticket with no pull request yet and no file changed gets none.
-	if !found && w.PR == 0 {
-		if err := p.unchanged(ctx, w); err != nil {
-			return github.PR{}, fmt.Errorf("ship %s: %w", t.Key, err)
-		}
 	}
 	// A title out of its shape is refused before anything is pushed.
 	title, err := p.newTitle(ctx, t, w, found)
@@ -223,7 +221,8 @@ func (p *Publisher) Merged(ctx context.Context, pr int) (github.Status, bool, er
 
 // openFor finds the open pull request of w's branch, made a draft before
 // the push, or found false for none. A ticket whose own pull request has
-// merged gets none: refuseMerged's answer.
+// merged gets none: refuseMerged's answer. One with no pull request yet and
+// no file changed gets a *NoChange.
 func (p *Publisher) openFor(ctx context.Context, key string, w Work) (github.PR, bool, error) {
 	pr, found, err := p.host.FindOpen(ctx, w.Branch)
 	switch {
@@ -236,6 +235,9 @@ func (p *Publisher) openFor(ctx context.Context, key string, w Work) (github.PR,
 	case w.PR != 0:
 		merged, err := p.refuseMerged(ctx, key, w.PR)
 		return merged, false, err
+	}
+	if err := p.unchanged(ctx, w); err != nil {
+		return github.PR{}, false, fmt.Errorf("ship %s: %w", key, err)
 	}
 	return github.PR{}, false, nil
 }

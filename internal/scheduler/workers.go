@@ -246,7 +246,7 @@ func (s *Scheduler) buildOnWorker(ctx context.Context, machine string, t tracker
 		}
 	}
 	if err != nil {
-		s.log.Warn("the build on a worker failed","ticket", t.Key, "machine", machine, "err", err)
+		s.log.Warn("the build on a worker failed", "ticket", t.Key, "machine", machine, "err", err)
 		s.save(ctx, store.Ticket{Key: t.Key, State: StateStalled, Branch: sb.Branch, PR: before, Attempts: 1})
 		return result{key: t.Key, t: t, err: err}
 	}

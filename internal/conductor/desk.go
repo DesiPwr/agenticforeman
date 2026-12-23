@@ -85,14 +85,17 @@ type Config struct {
 // TitleFits says whether an open pull request's title may stay as it is;
 // a kept one that does not is retitled, and nil keeps every title.
 type Run struct {
-	ID               int64
-	Repo             string
-	Remote           string
-	Base             string
-	Branch           func(tracker.Ticket) string
-	Brief            func(tracker.Ticket) string
-	Title            func(tracker.Ticket, naming.Change) (string, error)
-	TitleFits        func(t tracker.Ticket, title string) bool
+	ID        int64
+	Repo      string
+	Remote    string
+	Base      string
+	Branch    func(tracker.Ticket) string
+	Brief     func(tracker.Ticket) string
+	Title     func(tracker.Ticket, naming.Change) (string, error)
+	TitleFits func(t tracker.Ticket, title string) bool
+	// Unchanged, when set, says whether head, pushed on branch, differs
+	// from the base by no file, with its commit messages if so.
+	Unchanged        func(ctx context.Context, branch, head string) ([]string, bool, error)
 	Checks           []workerproto.CheckSpec
 	ReviewConnectors []string
 	Gate             workerproto.GateSpec
