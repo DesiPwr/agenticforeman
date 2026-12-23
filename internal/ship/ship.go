@@ -60,7 +60,10 @@ type Config struct {
 	Check       CheckFunc
 	Title       func(key, title string, ch naming.Change) (string, error)
 	Change      func(ctx context.Context, dir string) (naming.Change, error)
-	Warn        func(ctx context.Context, key, text string)
+	// Unchanged, when set, finds a branch with no file changed, which gets
+	// no pull request.
+	Unchanged UnchangedFunc
+	Warn      func(ctx context.Context, key, text string)
 }
 
 // Retitler is the part of the code host correcting a pull request's title
@@ -131,11 +134,13 @@ type Polled struct {
 	Unmoved []Unmoved
 }
 
-// Unmoved is a merged ticket whose tracker move failed.
+// Unmoved is a merged ticket whose tracker move failed. NoChange is one
+// finished without a pull request, as its branch changed no file.
 type Unmoved struct {
 	Merged
-	URL string
-	Err error
+	URL      string
+	Err      error
+	NoChange bool
 }
 
 // New checks cfg and returns a publisher.
@@ -169,6 +174,12 @@ func (p *Publisher) Publish(ctx context.Context, t Ticket, w Work) (github.PR, e
 	pr, found, err := p.openFor(ctx, t.Key, w)
 	if err != nil {
 		return pr, err
+	}
+	// A ticket with no pull request yet and no file changed gets none.
+	if !found && w.PR == 0 {
+		if err := p.unchanged(ctx, w); err != nil {
+			return github.PR{}, fmt.Errorf("ship %s: %w", t.Key, err)
+		}
 	}
 	// A title out of its shape is refused before anything is pushed.
 	title, err := p.newTitle(ctx, t, w, found)
@@ -436,6 +447,10 @@ func (p *Publisher) FinishMerge(ctx context.Context, u Unmoved) error {
 			return nil
 		}
 		return fmt.Errorf("move merged %s: %w", u.Key, err)
+	}
+	// RecordNoChange already said why the ticket is done.
+	if u.NoChange {
+		return nil
 	}
 	if err := p.tracker.Comment(ctx, u.Key, "Merged: "+u.URL); err != nil {
 		return fmt.Errorf("comment on merged %s: %w", u.Key, err)

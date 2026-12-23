@@ -2,7 +2,9 @@ package scheduler
 
 import (
 	"context"
+	"errors"
 
+	"github.com/DesiPwr/agenticforeman/internal/ship"
 	"github.com/DesiPwr/agenticforeman/internal/store"
 )
 
@@ -32,14 +34,15 @@ func (j *job) step(ctx context.Context, step string) {
 }
 
 // endSteps ends the job's open step: done when the build opened or found
-// its pull request, stopped otherwise.
+// its pull request, or changed no file and needs none, stopped otherwise.
 func (j *job) endSteps(ctx context.Context, err error) {
 	rec, ok := j.s.d.Store.(StepRecorder)
 	if !ok {
 		return
 	}
 	outcome := store.StepDone
-	if err != nil {
+	var none *ship.NoChange
+	if err != nil && !errors.As(err, &none) {
 		outcome = store.StepStopped
 	}
 	if err := rec.EndTicketSteps(context.WithoutCancel(ctx), j.s.cfg.RunID, j.t.Key, outcome); err != nil {

@@ -655,6 +655,9 @@ func (f *fakeShipper) Poll(_ context.Context, waiting []ship.Waiting) (ship.Poll
 // unmoved.
 func (f *fakeShipper) FinishMerge(context.Context, ship.Unmoved) error { return nil }
 
+// RecordNoChange is never reached: the fake's Publish always opens one.
+func (f *fakeShipper) RecordNoChange(context.Context, string, *ship.NoChange) error { return nil }
+
 func (f *fakeShipper) prOf(key string) (int, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
