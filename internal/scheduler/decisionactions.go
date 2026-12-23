@@ -67,17 +67,16 @@ func actionWhat(act store.TrackerAction) string {
 // applyAction carries out one action, number n of the decision's.
 func (s *Scheduler) applyAction(ctx context.Context, a *applying, n int, act store.TrackerAction) error {
 	g, canGet := s.d.Tracker.(ticketGetter)
-	w, canWrite := s.d.Tracker.(tracker.DescriptionWriter)
-	if !canGet || !canWrite {
-		return errors.New("the tracker cannot read and rewrite criteria, so a person must make this change")
+	if !canGet {
+		return errCannotRewrite
 	}
 	act.Criteria = asTicketsHave(ctx, g, act.Criteria, act.From, act.To)
-	to, err := s.actionTarget(ctx, a, n, act, g, w)
+	to, err := s.actionTarget(ctx, a, n, act, g)
 	if err != nil {
 		return err
 	}
 	if act.From != "" {
-		if err := editItems(ctx, g, w, act.From, func(items []string) []string { return dropCriteria(items, act.Criteria) }); err != nil {
+		if err := s.editItems(ctx, g, act.From, func(items []string) []string { return dropCriteria(items, act.Criteria) }); err != nil {
 			return err
 		}
 	}
@@ -93,7 +92,7 @@ func (s *Scheduler) applyAction(ctx context.Context, a *applying, n int, act sto
 // an earlier try got them there, it checks they are all on the ticket they
 // move off: once they are, a try again finds them gone from it, as it
 // should.
-func (s *Scheduler) actionTarget(ctx context.Context, a *applying, n int, act store.TrackerAction, g ticketGetter, w tracker.DescriptionWriter) (string, error) {
+func (s *Scheduler) actionTarget(ctx context.Context, a *applying, n int, act store.TrackerAction, g ticketGetter) (string, error) {
 	filed := s.actionFiled(ctx, a.d.ID, n)
 	if act.Files() && filed == "" {
 		var err error
@@ -117,7 +116,7 @@ func (s *Scheduler) actionTarget(ctx context.Context, a *applying, n int, act st
 	case act.Files():
 		return s.fileForAction(ctx, a, n, act)
 	}
-	return act.To, editItems(ctx, g, w, act.To, func(items []string) []string { return addCriteria(items, act.Criteria) })
+	return act.To, s.editItems(ctx, g, act.To, func(items []string) []string { return addCriteria(items, act.Criteria) })
 }
 
 // noteAction records a carried-out action: a step on the ticket the
@@ -207,8 +206,12 @@ func onTicket(ctx context.Context, g ticketGetter, key string, criteria []string
 	return nil
 }
 
-// editItems rewrites key's criteria list in the tracker.
-func editItems(ctx context.Context, g ticketGetter, w tracker.DescriptionWriter, key string, edit func([]string) []string) error {
+var errCannotRewrite = errors.New("the tracker cannot read and rewrite criteria, so a person must make this change")
+
+// editItems changes key's criteria list in the tracker: its description
+// rewritten, or else the tracker's own criteria write. A list that needs no
+// change is not written, so a change made by hand passes on any tracker.
+func (s *Scheduler) editItems(ctx context.Context, g ticketGetter, key string, edit func([]string) []string) error {
 	t, err := g.Get(ctx, key)
 	if err != nil {
 		return fmt.Errorf("read %s: %w", key, err)
@@ -219,10 +222,23 @@ func editItems(ctx context.Context, g ticketGetter, w tracker.DescriptionWriter,
 	if slices.Equal(had, items) {
 		return nil
 	}
-	if err := w.SetDescription(ctx, key, tracker.ReplaceCriteria(t.Description, "* "+strings.Join(items, "\n* "))); err != nil {
+	switch w := s.d.Tracker.(type) {
+	case tracker.DescriptionWriter:
+		err = w.SetDescription(ctx, key, tracker.ReplaceCriteria(t.Description, tracker.FormatItems(items)))
+	case tracker.CriteriaWriter:
+		err = w.EditCriteria(ctx, key, tracker.CriteriaEdit{Add: without(items, had), Remove: without(had, items)})
+	default:
+		return errCannotRewrite
+	}
+	if err != nil {
 		return fmt.Errorf("rewrite %s's criteria: %w", key, err)
 	}
 	return nil
+}
+
+// without is the items of list that other does not hold.
+func without(list, other []string) []string {
+	return slices.DeleteFunc(slices.Clone(list), func(i string) bool { return slices.Contains(other, i) })
 }
 
 func addCriteria(items, criteria []string) []string {

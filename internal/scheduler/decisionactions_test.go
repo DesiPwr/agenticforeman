@@ -211,7 +211,7 @@ func TestAnOptionMovesCriteriaToAnExistingTicket(t *testing.T) {
 		s := r.scheduler(t, 1)
 		s.d.Tracker, s.d.Decisions = at, r.store
 		if tc.readOnly {
-			s.d.Tracker = r.tracker
+			s.d.Tracker = &getOnlyTracker{fakeTracker: r.tracker, desc: map[string]string{"XY-4082": desc4082, "XY-4090": desc4080}}
 		}
 		a := &applying{d: d, tell: map[string][]string{}, changed: map[string][]string{}}
 		err := s.applyActions(ctx, newLoop(), a)
