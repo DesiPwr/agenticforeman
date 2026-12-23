@@ -67,6 +67,12 @@ type Proposal struct {
 	// Tracker is what approving did to the ticket in the tracker; only the
 	// answer to an approval has it.
 	Tracker *ProposalTracker `json:"tracker,omitempty"`
+	// Carried is the clause the ticket carries after an approval, later than
+	// NewClause when its statement held in later versions. Next is the
+	// proposal asking it to take the change after that, 0 when none does.
+	// Only the answer to an approval has them.
+	Carried string `json:"carried,omitempty"`
+	Next    int64  `json:"next,omitempty"`
 }
 
 // What approving a proposal did in the tracker: rewrote the ticket's

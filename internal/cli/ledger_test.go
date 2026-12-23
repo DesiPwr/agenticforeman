@@ -58,6 +58,10 @@ var approvedTo = map[int64]*api.ProposalTracker{
 }
 
 func (b *apiBackend) ApproveProposal(_ context.Context, id int64, r api.ApproveRequest) (api.Proposal, error) {
+	if id == 15 {
+		return api.Proposal{ID: id, Kind: "edit", Ticket: "BILL-12", NewClause: "prd@v1.4#1.s1", State: "approved",
+			Carried: "prd@v1.6#1.s1", Next: 16}, b.record("approve %d ticket=%s", id, r.Ticket)
+	}
 	if t, ok := approvedTo[id]; ok {
 		return api.Proposal{ID: id, Intake: 4, Kind: "edit", Ticket: "BILL-12", OldClause: "prd@v1.3#1.s1", NewClause: "prd@v1.4#1.s1",
 			State: "approved", Tracker: t}, b.record("approve %d ticket=%s", id, r.Ticket)
@@ -101,6 +105,9 @@ func TestIntakeDeltaCommands(t *testing.T) {
 				"Created BILL-30 in the tracker.", "BILL-30 was left unassigned: the epic DEV-10 has no assignee"}},
 		{name: "approve creates", args: []string{"intake", "approve", "14"}, wantCall: "approve 14 ticket=",
 			wantOut: []string{"Approved proposal 14: BILL-12 carries prd@v1.4#1.s1.", "Created BILL-31 in the tracker."}},
+		{name: "approve catches up", args: []string{"intake", "approve", "15"}, wantCall: "approve 15 ticket=",
+			wantOut: []string{"Approved proposal 15: BILL-12 carries prd@v1.6#1.s1.",
+				"A later version changed it again: proposal 16 asks BILL-12 to take that."}},
 		{name: "approve removal", args: []string{"intake", "approve", "12"}, wantCall: "approve 12 ticket=",
 			wantOut: []string{"Commented the change on BILL-12.", `Proposed dropping its criterion "Tax is shown."; nothing was deleted.`}},
 		{name: "approve problem", args: []string{"intake", "approve", "13"}, wantCall: "approve 13 ticket=",

@@ -56,7 +56,17 @@ func (b *backend) ApproveProposal(ctx context.Context, id int64, r api.ApproveRe
 		return api.Proposal{}, apiErr(err)
 	}
 	out := toProposal(p)
-	t := b.toTracker(ctx, p, r.By)
+	// The tracker is told of the clause the ticket carries now, which may
+	// be later than the proposal's.
+	now := p
+	var problem string
+	if p.NewClause != "" {
+		at, why := b.bringUp(ctx, p.Ticket, p.NewClause)
+		now.NewClause, problem = at.clause, why
+		out.Carried, out.Next = at.clause, at.next
+	}
+	t := b.toTracker(ctx, now, r.By)
+	t.Problem = joinProblems(t.Problem, problem)
 	if t.Problem != "" {
 		b.cfg.Log.Warn("an approved proposal did not fully reach the tracker", "proposal", id, "ticket", p.Ticket, "problem", t.Problem)
 	}
@@ -92,7 +102,10 @@ func (b *backend) approveNewTicket(ctx context.Context, p store.IntakeProposal, 
 		return api.Proposal{}, apiErr(err)
 	}
 	out := toProposal(got)
-	out.Tracker = &api.ProposalTracker{Action: api.TrackerCreated, Created: made.key, Unassigned: made.unassigned, Problem: made.problem}
+	at, problem := b.bringUp(ctx, made.key, p.NewClause)
+	out.Carried, out.Next = at.clause, at.next
+	out.Tracker = &api.ProposalTracker{Action: api.TrackerCreated, Created: made.key, Unassigned: made.unassigned,
+		Problem: joinProblems(made.problem, problem)}
 	return out, nil
 }
 
@@ -120,6 +133,15 @@ func (b *backend) toTracker(ctx context.Context, p store.IntakeProposal, by stri
 	d, err := b.st.GetIntake(ctx, p.DocID)
 	if err != nil {
 		return failed("read the delta", err)
+	}
+	// A version taken in whole names no version it was compared with: the
+	// ticket was built on the one its old clause is of.
+	if d.DeltaFrom == "" {
+		old, err := b.st.ClauseIntake(ctx, p.OldClause)
+		if err != nil {
+			return failed("find the version "+p.OldClause+" is of", err)
+		}
+		d.DeltaFrom = old.Version
 	}
 	ed, err := b.cfg.Editor()
 	if err != nil {
@@ -266,6 +288,12 @@ func (a approval) followUp(ctx context.Context) api.ProposalTracker {
 		return out
 	case made.existed:
 		return none
+	}
+	// The follow-up carries the change from here, so a later one is its to
+	// take as well.
+	if a.p.Kind == intake.ProposeEdit {
+		_, problem := a.b.bringUp(ctx, made.key, a.p.NewClause)
+		out.Problem = joinProblems(out.Problem, problem)
 	}
 	return out
 }
