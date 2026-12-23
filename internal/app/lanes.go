@@ -87,7 +87,9 @@ func buildRepo(o cli.RunOptions, run string, agents *runtime.Driver, shapes nami
 		// A title takes its type and scope from what the branch changed.
 		Title:  shapes.PRTitleFor,
 		Change: ship.GitChange(o.Remote + "/" + o.Base),
-		Warn:   warnOperator(st, runID, o.GitHubRepo, log),
+		// A branch with no file changed gets no pull request.
+		Unchanged: ship.GitUnchanged(o.Remote + "/" + o.Base),
+		Warn:      warnOperator(st, runID, o.GitHubRepo, log),
 	})
 	if err != nil {
 		return repoParts{}, err //nolint:wrapcheck // as above

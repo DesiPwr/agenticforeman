@@ -9,6 +9,7 @@ import (
 
 	"github.com/DesiPwr/agenticforeman/internal/github"
 	"github.com/DesiPwr/agenticforeman/internal/sandbox"
+	"github.com/DesiPwr/agenticforeman/internal/ship"
 	"github.com/DesiPwr/agenticforeman/internal/store"
 	"github.com/DesiPwr/agenticforeman/internal/tracker"
 )
@@ -236,6 +237,13 @@ func (s *Scheduler) buildOnWorker(ctx context.Context, machine string, t tracker
 		s.log.Warn("the worker held the ticket for a person", "ticket", t.Key, "machine", machine, "err", err)
 		s.save(ctx, store.Ticket{Key: t.Key, State: StateHeld, Waits: err.Error(), Branch: sb.Branch, PR: before, Attempts: 1})
 		return result{key: t.Key, t: t, err: err, held: err.Error()}
+	}
+	var none *ship.NoChange
+	if errors.As(err, &none) {
+		sb = sandbox.Sandbox{Key: t.Key, Branch: none.Branch}
+		if err = s.lane(t.Key).Shipper.RecordNoChange(ctx, t.Key, none); err == nil {
+			return result{key: t.Key, t: t, sb: sb, attempt: 1, noChange: true}
+		}
 	}
 	if err != nil {
 		s.log.Warn("the build on a worker failed", "ticket", t.Key, "machine", machine, "err", err)

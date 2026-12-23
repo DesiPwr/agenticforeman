@@ -87,6 +87,9 @@ type Shipper interface {
 	Poll(ctx context.Context, waiting []ship.Waiting) (ship.Polled, error)
 	// FinishMerge tries again to move a merged ticket Poll could not.
 	FinishMerge(ctx context.Context, u ship.Unmoved) error
+	// RecordNoChange posts on the ticket what its builder recorded, for one
+	// Publish refused with a *ship.NoChange.
+	RecordNoChange(ctx context.Context, key string, n *ship.NoChange) error
 }
 
 // Bases reads the remote base branch and merges it into tickets' branches.
@@ -1514,6 +1517,10 @@ func (s *Scheduler) collect(ctx context.Context, l *loop, r result) {
 	// So does one waiting on its ticket request.
 	if len(r.requestWait) > 0 {
 		s.waitOnRequest(ctx, l, r)
+		return
+	}
+	if r.noChange {
+		s.finishUnchanged(ctx, l, r)
 		return
 	}
 	if s.waitOnNeeds(ctx, l, &r) {

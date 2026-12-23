@@ -60,7 +60,10 @@ type Config struct {
 	Check       CheckFunc
 	Title       func(key, title string, ch naming.Change) (string, error)
 	Change      func(ctx context.Context, dir string) (naming.Change, error)
-	Warn        func(ctx context.Context, key, text string)
+	// Unchanged, when set, finds a branch with no file changed, which gets
+	// no pull request.
+	Unchanged UnchangedFunc
+	Warn      func(ctx context.Context, key, text string)
 }
 
 // Retitler is the part of the code host correcting a pull request's title
@@ -131,11 +134,13 @@ type Polled struct {
 	Unmoved []Unmoved
 }
 
-// Unmoved is a merged ticket whose tracker move failed.
+// Unmoved is a merged ticket whose tracker move failed. NoChange is one
+// finished without a pull request, as its branch changed no file.
 type Unmoved struct {
 	Merged
-	URL string
-	Err error
+	URL      string
+	Err      error
+	NoChange bool
 }
 
 // New checks cfg and returns a publisher.
@@ -151,6 +156,10 @@ func New(tracker Tracker, host Host, push PushFunc, cfg Config) (*Publisher, err
 
 // Checks reports whether a check runs before every push.
 func (p *Publisher) Checks() bool { return p.cfg.Check != nil }
+
+// SkipsUnchanged reports whether a branch with no file changed is refused a
+// pull request.
+func (p *Publisher) SkipsUnchanged() bool { return p.cfg.Unchanged != nil }
 
 // Publish pushes the ticket's branch, opens its pull request as a draft (or
 // finds the one already open), and moves the ticket to the review state.
@@ -212,7 +221,8 @@ func (p *Publisher) Merged(ctx context.Context, pr int) (github.Status, bool, er
 
 // openFor finds the open pull request of w's branch, made a draft before
 // the push, or found false for none. A ticket whose own pull request has
-// merged gets none: refuseMerged's answer.
+// merged gets none: refuseMerged's answer. One with no pull request yet and
+// no file changed gets a *NoChange.
 func (p *Publisher) openFor(ctx context.Context, key string, w Work) (github.PR, bool, error) {
 	pr, found, err := p.host.FindOpen(ctx, w.Branch)
 	switch {
@@ -225,6 +235,9 @@ func (p *Publisher) openFor(ctx context.Context, key string, w Work) (github.PR,
 	case w.PR != 0:
 		merged, err := p.refuseMerged(ctx, key, w.PR)
 		return merged, false, err
+	}
+	if err := p.unchanged(ctx, w); err != nil {
+		return github.PR{}, false, fmt.Errorf("ship %s: %w", key, err)
 	}
 	return github.PR{}, false, nil
 }
@@ -436,6 +449,10 @@ func (p *Publisher) FinishMerge(ctx context.Context, u Unmoved) error {
 			return nil
 		}
 		return fmt.Errorf("move merged %s: %w", u.Key, err)
+	}
+	// RecordNoChange already said why the ticket is done.
+	if u.NoChange {
+		return nil
 	}
 	if err := p.tracker.Comment(ctx, u.Key, "Merged: "+u.URL); err != nil {
 		return fmt.Errorf("comment on merged %s: %w", u.Key, err)

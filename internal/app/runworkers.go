@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os/exec"
@@ -16,6 +17,7 @@ import (
 	"github.com/DesiPwr/agenticforeman/internal/naming"
 	"github.com/DesiPwr/agenticforeman/internal/pack"
 	"github.com/DesiPwr/agenticforeman/internal/scheduler"
+	"github.com/DesiPwr/agenticforeman/internal/ship"
 	"github.com/DesiPwr/agenticforeman/internal/tracker"
 	"github.com/DesiPwr/agenticforeman/internal/workerproto"
 )
@@ -81,10 +83,43 @@ func workerRun(ctx context.Context, o cli.RunOptions, p pack.Pack, runID int64, 
 			return shapes.PRTitleFor(t.Key, t.Title, ch)
 		},
 		TitleFits: func(t tracker.Ticket, title string) bool { return titleFits(shapes, t, title) },
+		Unchanged: unchangedOnRemote(o.Repo, remote, o.Base),
 		Checks:    checks, ReviewConnectors: connectors,
 		Gate:        workerproto.GateSpec{MaxRounds: o.ReviewRounds, CheckTimeout: o.CheckTimeout},
 		CommitShape: shapes.CommitShape(), CommitTemplate: shapes.Commit, Stack: stack, Hooks: workerHooks(o),
 	}, nil
+}
+
+// unchangedOnRemote reads, in the conductor's clone dir, whether a head a
+// worker pushed to the remote at url differs from base by no file. It
+// fetches by address, so no ref of the clone moves under its sandboxes. An
+// empty branch is a worker that pushed none: head is read against base alone.
+func unchangedOnRemote(dir, url, base string) func(ctx context.Context, branch, head string) ([]string, bool, error) {
+	return func(ctx context.Context, branch, head string) ([]string, bool, error) {
+		// An empty head would read the clone's own HEAD.
+		if head == "" {
+			return nil, false, errors.New("read the pushed head: there is none")
+		}
+		fetch := []string{"-C", dir, "fetch", "--quiet", "--no-write-fetch-head", "--no-tags", "--", url, "refs/heads/" + base}
+		if branch != "" {
+			fetch = append(fetch, "refs/heads/"+branch)
+		}
+		//nolint:gosec // G204: git with a fixed subcommand, on the run's own repo, remote and branches.
+		cmd := exec.CommandContext(ctx, "git", fetch...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return nil, false, fmt.Errorf("fetch %s and %s: %w: %s", base, branch, err, strings.TrimSpace(string(out)))
+		}
+		//nolint:gosec // G204: as above.
+		out, err := exec.CommandContext(ctx, "git", "-C", dir, "ls-remote", "--", url, "refs/heads/"+base).Output()
+		if err != nil {
+			return nil, false, fmt.Errorf("read %s on the remote: %w", base, err)
+		}
+		tip, _, found := strings.Cut(string(out), "\t")
+		if !found {
+			return nil, false, fmt.Errorf("read %s on the remote: it has no such branch", base)
+		}
+		return ship.GitUnchanged(tip)(ctx, dir, head)
+	}
 }
 
 // titleFits says whether an open pull request's title may stay: it is in

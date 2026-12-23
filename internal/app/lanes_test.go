@@ -85,7 +85,7 @@ func TestBuildMakesALaneForEachOtherRepo(t *testing.T) {
 	if g, ok := l.Gate.(*review.Gate); !ok || g == deps.Gate {
 		t.Errorf("o/web's gate = %T, want a review gate of its own", l.Gate)
 	}
-	if pub, ok := l.Shipper.(*ship.Publisher); !ok || !pub.Checks() || l.Shipper == deps.Shipper {
+	if pub, ok := l.Shipper.(*ship.Publisher); !ok || !pub.Checks() || !pub.SkipsUnchanged() || l.Shipper == deps.Shipper {
 		t.Errorf("o/web's shipper = %T, want its own publisher with the push check", l.Shipper)
 	}
 	// Both repos' gates take the run's new settings, and both repos'

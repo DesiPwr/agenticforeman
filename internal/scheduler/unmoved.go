@@ -87,9 +87,13 @@ func (s *Scheduler) tellUnmoved(ctx context.Context, m *unmovedMerge) {
 	if s.d.Questions == nil {
 		return
 	}
-	body := fmt.Sprintf("%s: its pull request #%d merged and it is done in this run, but afm could not move it to %s in the tracker "+
+	ended := fmt.Sprintf("its pull request #%d merged", m.u.PR)
+	if m.u.NoChange {
+		ended = "it changed no code, so has no pull request,"
+	}
+	body := fmt.Sprintf("%s: %s and it is done in this run, but afm could not move it to %s in the tracker "+
 		"(tried %d times: %v). afm tries again less often, %d times in all, and never moves it back; move it yourself if it stays.",
-		m.u.Key, m.u.PR, s.doneState(), m.tries, m.u.Err, maxMoveTries)
+		m.u.Key, ended, s.doneState(), m.tries, m.u.Err, maxMoveTries)
 	msg := store.Message{RunID: s.cfg.RunID, From: conductor, To: hub.Operator, Kind: store.KindInfo, Body: body}
 	if _, err := s.d.Questions.SendMessage(context.WithoutCancel(ctx), msg); err != nil {
 		s.log.Warn("tell the person of a merged ticket afm cannot move", "ticket", m.u.Key, "err", err)

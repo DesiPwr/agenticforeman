@@ -102,6 +102,9 @@ func (noShipper) Poll(context.Context, []ship.Waiting) (ship.Polled, error) {
 	return ship.Polled{}, nil
 }
 func (noShipper) FinishMerge(context.Context, ship.Unmoved) error { return nil }
+func (noShipper) RecordNoChange(context.Context, string, *ship.NoChange) error {
+	return nil
+}
 
 // applyingArchitect applies every answered decision as chosen.
 type applyingArchitect struct{}
