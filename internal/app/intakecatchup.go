@@ -41,6 +41,9 @@ func (b *backend) catchUp(ctx context.Context, ticket, clause string) (caughtUp,
 	if err != nil {
 		return at, err //nolint:wrapcheck // the store says what it was doing
 	}
+	if gone, err := b.dropOldFootnote(ctx, ticket, clause, d); gone || err != nil {
+		return at, err
+	}
 	for {
 		later, err := b.st.VersionAfter(ctx, d)
 		if errors.Is(err, store.ErrNotFound) {
@@ -65,6 +68,32 @@ func (b *backend) catchUp(ctx context.Context, ticket, clause string) (caughtUp,
 	}
 	at.next = id
 	return at, nil
+}
+
+// dropOldFootnote takes ticket off a footnote an earlier read kept in the
+// version d, once a later version is kept: no later one has a clause to move
+// it to. It says whether it did.
+func (b *backend) dropOldFootnote(ctx context.Context, ticket, clause string, d store.IntakeDoc) (bool, error) {
+	_, err := b.st.VersionAfter(ctx, d)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err //nolint:wrapcheck // the store says what it was doing
+	}
+	_, footnotes, err := b.partKept(ctx, d.ID)
+	if err != nil {
+		return false, err
+	}
+	if !slices.ContainsFunc(footnotes, func(c intake.Clause) bool {
+		return intake.ClauseID(d.Name, d.Version, c) == clause
+	}) {
+		return false, nil
+	}
+	if err := b.st.RemoveCarrier(ctx, clause, ticket); err != nil {
+		return false, err //nolint:wrapcheck // the store says what it was doing
+	}
+	return true, nil
 }
 
 // step is what the version later did to clause, of the version from, that

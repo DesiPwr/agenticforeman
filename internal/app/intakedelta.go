@@ -21,7 +21,7 @@ func (b *backend) intakeDelta(ctx context.Context, r api.IntakeRequest, sd store
 	if err != nil {
 		return api.IntakeDoc{}, apiErr(err)
 	}
-	old, err := b.keptClauses(ctx, from.ID)
+	old, footnotes, err := b.partKept(ctx, from.ID)
 	if err != nil {
 		return api.IntakeDoc{}, err
 	}
@@ -44,8 +44,15 @@ func (b *backend) intakeDelta(ctx context.Context, r api.IntakeRequest, sd store
 		proposals = append(proposals, store.IntakeProposal{Kind: p.Kind, Ticket: p.Ticket,
 			OldClause: p.OldClause, NewClause: p.NewClause, OldText: p.OldText, NewText: p.NewText})
 	}
+	// The footnotes are left out of the delta, so nothing would ever move
+	// their tickets on: they would stay stale with nothing to approve.
+	var drop []string
+	for _, c := range footnotes {
+		drop = append(drop, intake.ClauseID(r.Name, from.Version, c))
+	}
 	report := b.deltaReport(ctx, r.Name, from.Version, sd.Version, delta, settled, carriers)
-	d, err := b.st.CreateIntakeDelta(ctx, sd, clauses, store.IntakeDelta{From: from.ID, Keep: keep, Carry: carry, Proposals: proposals})
+	d, err := b.st.CreateIntakeDelta(ctx, sd, clauses,
+		store.IntakeDelta{From: from.ID, Keep: keep, Carry: carry, Drop: drop, Proposals: proposals})
 	if err != nil {
 		return api.IntakeDoc{}, intakeErr(err)
 	}
@@ -97,17 +104,38 @@ func (b *backend) IntakeDelta(ctx context.Context, id int64) (api.IntakeDelta, e
 	return *out, nil
 }
 
-// keptClauses are a kept document's clauses as intake reads them.
+// keptClauses are a kept document's clauses as intake reads them, without
+// the footnotes an earlier read kept among them.
 func (b *backend) keptClauses(ctx context.Context, id int64) ([]intake.Clause, error) {
+	requirements, _, err := b.partKept(ctx, id)
+	return requirements, err
+}
+
+// partKept parts a kept document's clauses into requirements and footnotes,
+// reading its text again to tell which is which.
+func (b *backend) partKept(ctx context.Context, id int64) (requirements, footnotes []intake.Clause, err error) {
+	d, err := b.st.GetIntake(ctx, id)
+	if err != nil {
+		return nil, nil, apiErr(err)
+	}
+	reader, err := intake.ReaderFor(d.Format)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read %s v%s again: %w", d.Name, d.Version, err)
+	}
+	again, err := reader.Read([]byte(d.Text))
+	if err != nil {
+		return nil, nil, fmt.Errorf("read %s v%s again: %w", d.Name, d.Version, err)
+	}
 	stored, err := b.st.IntakeClauses(ctx, id)
 	if err != nil {
-		return nil, apiErr(err)
+		return nil, nil, apiErr(err)
 	}
-	out := make([]intake.Clause, len(stored))
+	kept := make([]intake.Clause, len(stored))
 	for i, c := range stored {
-		out[i] = intake.Clause{Requirement: c.Requirement, Sentence: c.Sentence, Label: c.Label, Text: c.Text}
+		kept[i] = intake.Clause{Requirement: c.Requirement, Sentence: c.Sentence, Label: c.Label, Text: c.Text}
 	}
-	return out, nil
+	requirements, footnotes = intake.PartFootnotes(kept, again)
+	return requirements, footnotes, nil
 }
 
 // carriers are the tickets carrying each clause of an intake, by clause id.

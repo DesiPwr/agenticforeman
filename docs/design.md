@@ -424,7 +424,7 @@ Work enters three ways, and all three end with tickets in the tracker, each trac
 
 **From requirements** (`afm intake docs/prd-billing-v1.3.md --epic BILL-1`):
 
-1. **Index.** The document is split into clauses and stored by document, version and clause id. Markdown, DOCX, PDF and Confluence come in through adapters.
+1. **Index.** The document is split into clauses and stored by document, version and clause id. Markdown, DOCX, PDF and Confluence come in through adapters. A footnote is no clause: a paragraph labelled `Source` or `Serves story`, or a line holding only a test reference such as `(tests 2.1, 2.2)` in backticks. A delta ignores the footnotes a version taken in earlier kept as clauses, and takes tickets off them.
 2. **Review.** A requirements-review agent checks it against the target repos and database before tickets exist. It answers what a lookup can answer and routes the rest to a named owner as questions, each with options and a recommendation. Each question becomes a decision for a person with no run: it is in the decisions inbox beside the runs' own, and with `[intake] questions = "tracker"` it is also filed through the tracker's FileQuestion, blocking the epic, where an answer is read back by the sweep. Review runs once per intake.
 3. **Draft.** A drafting agent writes tickets shaped for parallel work: shared surfaces pulled out as foundation tickets, everything else a clean consumer, frontend and backend split. Drafting does not start while any review question is open (`afm intake status <id>` says which and who owns them). An answer is recorded against the clauses its question names, and drafting reads each clause with those answers, which win where they disagree with its text.
 

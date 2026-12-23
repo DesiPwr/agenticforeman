@@ -25,10 +25,12 @@ type Clause struct {
 }
 
 // Document is what a Reader found: the version the document states, empty
-// when it states none, and its clauses in document order.
+// when it states none, and its clauses in document order. Footnotes are the
+// sentences left out as footnotes, with no sentence number.
 type Document struct {
-	Version string
-	Clauses []Clause
+	Version   string
+	Clauses   []Clause
+	Footnotes []Clause
 }
 
 // Reader reads one format of document.

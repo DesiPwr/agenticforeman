@@ -71,11 +71,12 @@ type IntakeProposal struct {
 // IntakeDelta is what a delta adds beside the new version's clauses: the
 // version it was compared with, the old clause each unchanged new one keeps
 // the ledger entries of (old id to new id), the new clauses a ticket carries
-// already, and the proposals.
+// already, the old clauses no ticket carries any more, and the proposals.
 type IntakeDelta struct {
 	From      int64
 	Keep      map[string]string
 	Carry     []LedgerEntry
+	Drop      []string
 	Proposals []IntakeProposal
 }
 
@@ -184,6 +185,11 @@ func keepDelta(ctx context.Context, tx *sql.Tx, docID int64, delta IntakeDelta) 
 	for old, upd := range delta.Keep {
 		if _, err := tx.ExecContext(ctx, `UPDATE OR REPLACE intake_ledger SET clause_id = ? WHERE clause_id = ?`, upd, old); err != nil {
 			return fmt.Errorf("keep the ledger of %s: %w", old, err)
+		}
+	}
+	for _, clause := range delta.Drop {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM intake_ledger WHERE clause_id = ? AND state = ?`, clause, LedgerCarried); err != nil {
+			return fmt.Errorf("drop the carriers of %s: %w", clause, err)
 		}
 	}
 	for _, e := range delta.Carry {
