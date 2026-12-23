@@ -1465,8 +1465,8 @@ export interface EpicDraft extends Draft {
 }
 
 // EpicChange is a change a new version proposes, with what approving it
-// does: edit a ticket not started, or a new ticket for one started, built
-// or in QA.
+// does: edit an open ticket, or a new ticket for one finished or under way
+// out of a builder's reach.
 export interface EpicChange extends Proposal {
   version: string;
   action: "edit" | "new ticket" | "remove" | (string & {});

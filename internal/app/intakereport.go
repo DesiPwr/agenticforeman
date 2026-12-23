@@ -76,8 +76,8 @@ func (b *backend) clauseReport(ctx context.Context, old, upd *api.Clause, s inta
 }
 
 // recommend is what a clause nothing has settled needs, given the tickets
-// carrying it: a ticket not started is edited where it is, and only work
-// started or finished needs a new one.
+// carrying it: an open ticket is edited where it is, and only one closed to
+// edits needs a new one.
 func (b *backend) recommend(ctx context.Context, tickets []string, removed bool) (string, string) {
 	if len(tickets) == 0 {
 		if removed {
@@ -85,29 +85,28 @@ func (b *backend) recommend(ctx context.Context, tickets []string, removed bool)
 		}
 		return api.RecommendNewTicket, "no ticket carries it"
 	}
-	var waiting, begun []string
+	var open, closed []string
 	for _, key := range tickets {
-		if b.started(ctx, key) {
-			begun = append(begun, key)
+		if b.followsUp(ctx, key) {
+			closed = append(closed, key)
 		} else {
-			waiting = append(waiting, key)
+			open = append(open, key)
 		}
 	}
 	switch {
-	case removed && len(begun) > 0:
-		return api.RecommendNewTicket, "work on " + strings.Join(begun, ", ") + " was started or finished on what was removed"
+	case removed && len(closed) > 0:
+		return api.RecommendNewTicket, "work on " + strings.Join(closed, ", ") + " was started or finished on what was removed"
 	case removed:
-		return api.RecommendNoWork, strings.Join(waiting, ", ") + " is not started; approving proposes dropping its criterion"
-	case len(waiting) > 0:
-		return api.RecommendNoWork, strings.Join(waiting, ", ") + " carries it and is not started; approving rewrites its criteria"
+		return api.RecommendNoWork, strings.Join(open, ", ") + " is open; approving proposes dropping its criterion"
+	case len(open) > 0:
+		return api.RecommendNoWork, strings.Join(open, ", ") + " carries it and is open; approving rewrites its criteria"
 	}
-	return api.RecommendNewTicket, "work on " + strings.Join(begun, ", ") + " was started or finished on the old wording"
+	return api.RecommendNewTicket, "work on " + strings.Join(closed, ", ") + " was started or finished on the old wording"
 }
 
-// started says whether work on key has begun, by the tracker's status and
-// afm's own record. A tracker that cannot be read leaves the record alone to
-// say.
-func (b *backend) started(ctx context.Context, key string) bool {
+// followsUp says whether a change to key gets a follow-up ticket, as stageOf
+// judges it. A tracker that cannot be read leaves afm's record alone to say.
+func (b *backend) followsUp(ctx context.Context, key string) bool {
 	tk := tracker.Ticket{Key: key}
 	if ed, err := b.cfg.Editor(); err == nil {
 		if got, err := ed.Get(ctx, key); err == nil {
@@ -119,7 +118,7 @@ func (b *backend) started(ctx context.Context, key string) bool {
 		b.cfg.Log.Warn("find how far a ticket is", "ticket", key, "err", err)
 		return true
 	}
-	return st != notStarted
+	return st.closedToEdits()
 }
 
 func (b *backend) saveReport(ctx context.Context, id int64, report []api.ClauseReport) error {
