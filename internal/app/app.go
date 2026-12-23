@@ -111,7 +111,13 @@ func warnRiskyBuilderPatterns(log *slog.Logger, patterns []string) {
 	}
 }
 
-// reviewerArgs give the reviewer reading tools only. With the pack's gate
+// contractRead is the hub's one contract tool the gate's agents get: under
+// dontAsk an ungranted tool is denied, and a check against a frozen contract
+// then reaches a person as not run.
+const contractRead = hub.ToolPrefix + "contract_get"
+
+// reviewerArgs give the reviewer reading tools only, the run's frozen
+// contracts among them. With the pack's gate
 // skill it may also invoke skills, use gateTools, which pack loading
 // already held to reading tools and command patterns that do not write,
 // and, when the run tests inside a ticket's stack, run one test there
@@ -120,7 +126,7 @@ func warnRiskyBuilderPatterns(log *slog.Logger, patterns []string) {
 // pre-tool-use hook holds the reviewer's shell to its git reads and the
 // gate's commands.
 func reviewerArgs(gateSkill string, gateTools []string, stackTest bool) []string {
-	tools := "Read,Grep,Glob,Bash(git diff *),Bash(git log *),Bash(git show *)"
+	tools := "Read,Grep,Glob,Bash(git diff *),Bash(git log *),Bash(git show *)," + contractRead
 	if gateSkill == "" {
 		return []string{"--permission-mode", "dontAsk", "--allowedTools", tools}
 	}
@@ -140,7 +146,7 @@ func reviewerArgs(gateSkill string, gateTools []string, stackTest bool) []string
 // pre-tool-use hook holds the rest of it to the template, since a pattern
 // would also let through go test's flags that write files.
 func qaArgs(checks []string, testCommand string, stackTest bool) []string {
-	tools := []string{"Read", "Grep", "Glob", "Bash(git diff *)", "Bash(git log *)", "Bash(git show *)"}
+	tools := []string{"Read", "Grep", "Glob", "Bash(git diff *)", "Bash(git log *)", "Bash(git show *)", contractRead}
 	for _, c := range checks {
 		tools = append(tools, "Bash("+c+")", "Bash("+c+" *)")
 	}
