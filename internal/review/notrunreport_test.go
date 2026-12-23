@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/DesiPwr/agenticforeman/internal/gatenotes"
 )
 
 // gateOK is a clean gate block after a report written outside it.
@@ -90,6 +92,40 @@ func TestGateReportExceptionsStillHold(t *testing.T) {
 				t.Errorf("incomplete = %q, want the migration held", v.incomplete)
 			}
 		})
+	}
+}
+
+// A match cut short at a colon or a dot is judged on the rest of its
+// sentence, and words such as "checks" or "suite" name what did not run.
+func TestGateReportNamedAfterTheCutStillHolds(t *testing.T) {
+	tests := []struct{ name, report, want string }{
+		{"command after a colon", "I could not run: make e2e", "could not run: make e2e"},
+		{"path in a code span", "I could not run `./scripts/e2e.sh`", "could not run ./scripts/e2e.sh"},
+		{"path, more after it", "I could not run ./scripts/e2e.sh. The rest passed.", "could not run ./scripts/e2e.sh"},
+		{"full suite", "I could not run the full suite", "could not run the full suite"},
+		{"checks", "I could not run the checks.", "could not run the checks"},
+		{"whole gate", "I could not run the whole gate", "could not run the whole gate"},
+		{"checks after a colon", "I could not run: the checks", "could not run: the checks"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			v := held(t, gateOK(tt.report))
+			if v.incomplete != tt.want {
+				t.Errorf("incomplete = %q (dropped %+v), want %q", v.incomplete, v.dropped, tt.want)
+			}
+		})
+	}
+}
+
+// The checks that passed do not answer for a report naming checks in general.
+func TestGateReportGeneralChecksNotAnsweredByAPass(t *testing.T) {
+	v, err := parseGate(gateOK("I could not run the checks"))
+	if err != nil {
+		t.Fatalf("parseGate: %v", err)
+	}
+	v = sortNotRun(v, nil, nil, nil, []gatenotes.Check{{Name: "lint", Command: "make lint"}})
+	if v.incomplete != "could not run the checks" {
+		t.Errorf("incomplete = %q (dropped %+v), want the checks held", v.incomplete, v.dropped)
 	}
 }
 

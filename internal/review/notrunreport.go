@@ -33,8 +33,10 @@ var (
 	endCode = regexp.MustCompile("`([^`\n]*)`$")
 )
 
-// emptyWords name no command, test or check, beside stopWords, gapWords and
-// kindWords.
+// sentenceEnd ends a sentence; the dot in a file name or path does not.
+var sentenceEnd = regexp.MustCompile(`[.!?](?:\s|$)`)
+
+// emptyWords name no command, test or check, beside stopWords and gapWords.
 var emptyWords = map[string]bool{
 	"read": true, "anything": true, "something": true, "nothing": true, "any": true, "i": true, "we": true,
 	"else": true, "here": true, "following": true,
@@ -51,6 +53,11 @@ func reportNotRun(report string) []string {
 			if isCouldNotRun(m) && (title || negated(line[:at[0]], m, line[at[1]:])) {
 				continue
 			}
+			// notRun cuts at a colon or a dot, so a match naming nothing
+			// is read on to the end of its sentence.
+			if namesNothing(m) {
+				m = sentence(line[at[0]:])
+			}
 			out = append(out, plain(m))
 		}
 	}
@@ -61,6 +68,14 @@ func isCouldNotRun(m string) bool {
 	return strings.HasPrefix(strings.ToLower(m), couldNotRun)
 }
 
+// sentence is s up to where its first sentence ends.
+func sentence(s string) string {
+	if end := sentenceEnd.FindStringIndex(s); end != nil {
+		return s[:end[0]]
+	}
+	return s
+}
+
 // negated says whether the words around a match say nothing was left out.
 func negated(before, match, after string) bool {
 	if noneAfter.MatchString(after) {
@@ -69,11 +84,12 @@ func negated(before, match, after string) bool {
 	return negatedBefore.MatchString(before) && !exception.MatchString(match)
 }
 
-// namesNothing says whether a report's match is only words naming no check,
-// which holds nothing unless the marker or not_run says more.
+// namesNothing says whether a "could not run" item is only words naming no
+// check, which holds nothing unless the marker or not_run says more. Words
+// for a kind of check, such as "checks" or "suite", name one.
 func namesNothing(m string) bool {
 	return isCouldNotRun(m) && !slices.ContainsFunc(rawWords(m), func(w string) bool {
-		return !gapWords[w] && !kindWords[w] && !emptyWords[w]
+		return !gapWords[w] && !emptyWords[w]
 	})
 }
 
@@ -81,5 +97,5 @@ func namesNothing(m string) bool {
 // gate_may_skip entry is made from it. Marks inside it are kept.
 func plain(s string) string {
 	s = endCode.ReplaceAllString(endBold.ReplaceAllString(strings.TrimSpace(s), "$1"), "$1")
-	return strings.TrimSpace(strings.TrimRight(s, " *`~|"))
+	return strings.TrimSpace(strings.TrimRight(s, " *`~|:"))
 }
