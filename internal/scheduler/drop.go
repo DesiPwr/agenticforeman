@@ -188,9 +188,12 @@ func (s *Scheduler) drop(ctx context.Context, l *loop, t store.Ticket, why strin
 	// Off the plan's held list first, so once it reads dropped its
 	// planning question is closed too.
 	s.unholdDropped(ctx, key, cmp.Or(body.By, "afm"))
+	// The event before the state: keptOut counts only an add recorded after
+	// it, so a person who adds the ticket again as soon as it reads dropped
+	// must find the event already there, or their add is lost for good.
+	s.dropEvent(ctx, EventDropped, key, body)
 	s.save(ctx, store.Ticket{Key: key, State: StateDropped, Waits: why, Branch: t.Branch, PR: t.PR, Attempts: t.Attempts})
 	s.endLeases(ctx, key)
-	s.dropEvent(ctx, EventDropped, key, body)
 	s.log.Info("dropped from the run", "ticket", key, "why", why)
 	s.releaseWriter(ctx, l, key)
 	if body.Status == "" {

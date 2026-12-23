@@ -146,3 +146,43 @@ func TestADroppedTicketAddedAgainByAPersonJoins(t *testing.T) {
 		t.Errorf("DEV-2 = %q, want it joined and built once a person added it again", got)
 	}
 }
+
+// addOnDropStore has a person add each ticket again the instant it is
+// saved as dropped, the soonest anyone can see the drop.
+type addOnDropStore struct {
+	*store.Store
+}
+
+func (s addOnDropStore) SaveTicket(ctx context.Context, t store.Ticket) error {
+	if err := s.Store.SaveTicket(ctx, t); err != nil || t.State != StateDropped {
+		return err
+	}
+	_, err := s.AppendEvent(ctx, store.Event{RunID: t.RunID, Kind: EventTicketAdded, Subject: t.Key, Body: "naresh"})
+	return err
+}
+
+// A person who sees a ticket dropped and adds it again at once brings it
+// back: the drop is on record before the ticket reads dropped, so their add
+// never counts as made before it.
+func TestAReAddAsSoonAsATicketReadsDroppedBringsItBack(t *testing.T) {
+	t.Parallel()
+	drops := map[string]DropAsked{
+		"operator": {By: "naresh", Reason: "not wanted", Asked: 7},
+		"decision": {By: "naresh", Decision: 9},
+		"closed":   {Status: "WONT DO"},
+	}
+	for name, body := range drops {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			r := newRig(t, "DEV-1")
+			s := r.scheduler(t, 1)
+			s.d.Store = addOnDropStore{r.store}
+			l := newLoop()
+			s.drop(ctx, l, store.Ticket{Key: "DEV-2"}, "dropped", body)
+			if s.keptOut(ctx, l, "DEV-2") {
+				t.Error("kept out after a person added it again, want it back")
+			}
+		})
+	}
+}
