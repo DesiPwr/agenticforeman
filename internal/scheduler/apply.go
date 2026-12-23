@@ -62,6 +62,8 @@ type appliedBody struct {
 	// Message is the inbox message a delivered step sent the running
 	// builder.
 	Message int64 `json:"message,omitempty"`
+	// Removed are the criteria a removed step took off its ticket.
+	Removed []string `json:"removed,omitempty"`
 }
 
 // applying is one answered decision being carried out: what the architect

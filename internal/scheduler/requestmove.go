@@ -62,8 +62,11 @@ func (s *Scheduler) checkMovable(ctx context.Context, d store.PersonDecision, r 
 	if err != nil {
 		// Only a source with nothing like it can have had it taken off: one
 		// the quote fits twice, or all but fits, is reported.
-		if moved, ok := s.movedByHand(ctx, g, d, r); ok && !tracker.MayHave(items, r.Criterion) {
-			return quoting(r, moved), true, nil
+		if moved, ok := s.movedByHand(ctx, g, d, r); ok {
+			if !tracker.MayHave(items, r.Criterion) {
+				return quoting(r, moved), true, nil
+			}
+			err = fmt.Errorf("%w; it still has one that reads like it (reword that one if it is another criterion)", err)
 		}
 		return r, false, fmt.Errorf("%s: %w", r.Ticket, err)
 	}

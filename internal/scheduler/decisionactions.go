@@ -18,6 +18,10 @@ import (
 // criteria off the ticket, onto another or onto the ticket it filed.
 const StepMoved = "moved"
 
+// StepRemoved records which criteria applying a decision took off the
+// ticket.
+const StepRemoved = "removed"
+
 // applyActions makes the tracker changes the chosen option carries, in
 // conductor code, before the architect is asked and before any held ticket
 // resumes, and reads each change back. Each affected ticket's builder is
@@ -70,21 +74,60 @@ func (s *Scheduler) applyAction(ctx context.Context, a *applying, n int, act sto
 	if !canGet {
 		return errCannotRewrite
 	}
-	act.Criteria = asTicketsHave(ctx, g, act.Criteria, act.From, act.To)
+	removed := s.actionRemoved(ctx, a.d.ID, n)
+	act.Criteria = asTicketsHave(ctx, g, act.Criteria, removed, a.d.ApplyError != "", act.From, act.To, s.actionFiled(ctx, a.d.ID, n))
 	to, err := s.actionTarget(ctx, a, n, act, g)
 	if err != nil {
 		return err
 	}
 	if act.From != "" {
-		if err := s.editItems(ctx, g, act.From, func(items []string) []string { return dropCriteria(items, act.Criteria) }); err != nil {
+		gone, err := s.removeFrom(ctx, g, a, n, act)
+		if err != nil {
 			return err
 		}
+		removed = append(removed, gone...)
 	}
-	if err := readBack(ctx, g, act.From, to, act.Criteria); err != nil {
+	if err := readBack(ctx, g, act.From, to, act.Criteria, removed); err != nil {
 		return err
 	}
 	s.noteAction(ctx, a, act, to)
 	return nil
+}
+
+// removeFrom takes action n's criteria off the ticket they move off, and
+// records which it took, returning them: a later try then knows that a
+// look-alike left there is another criterion.
+func (s *Scheduler) removeFrom(ctx context.Context, g ticketGetter, a *applying, n int, act store.TrackerAction) ([]string, error) {
+	var gone []string
+	err := s.editItems(ctx, g, act.From, func(items []string) []string {
+		kept := dropCriteria(slices.Clone(items), act.Criteria)
+		gone = without(items, kept)
+		return kept
+	})
+	if err != nil || len(gone) == 0 {
+		return nil, err
+	}
+	s.recordStep(ctx, appliedBody{Decision: a.d.ID, Ticket: act.From, By: a.d.AnsweredBy, Step: StepRemoved, Action: n,
+		Detail: fmt.Sprintf("Removed %s for decision %d.", quoted(gone), a.d.ID), Removed: gone})
+	return gone, nil
+}
+
+// actionRemoved are the criteria action n of decision id took off its
+// ticket on earlier tries.
+func (s *Scheduler) actionRemoved(ctx context.Context, id int64, n int) []string {
+	evs, err := s.d.Decisions.DecisionEvents(ctx, EventDecisionApplied, id)
+	if err != nil {
+		s.log.Warn("read what applying a decision did", "decision", id, "err", err)
+		return nil
+	}
+	var out []string
+	for _, e := range evs {
+		var b appliedBody
+		if json.Unmarshal([]byte(e.Body), &b) == nil && b.Step == StepRemoved && b.Action == n {
+			out = append(out, b.Removed...)
+		}
+	}
+	return out
 }
 
 // actionTarget gives the criteria to the ticket that carries them: the
@@ -241,19 +284,22 @@ func without(list, other []string) []string {
 	return slices.DeleteFunc(slices.Clone(list), func(i string) bool { return slices.Contains(other, i) })
 }
 
+// addCriteria appends each of criteria items does not have. One that only
+// reads like one of them is added: it is about to leave its own ticket.
 func addCriteria(items, criteria []string) []string {
 	for _, c := range criteria {
-		if _, err := tracker.FindQuoted(items, c); err != nil {
+		if !slices.ContainsFunc(items, func(i string) bool { return tracker.SameCriterion(i, c) }) {
 			items = append(items, c)
 		}
 	}
 	return items
 }
 
-// dropCriteria takes out of items the one each of criteria quotes.
+// dropCriteria takes out of items each of criteria. Only an exact match
+// goes: asTicketsHave already read the quotes as the tickets have them.
 func dropCriteria(items, criteria []string) []string {
 	for _, c := range criteria {
-		if found, err := tracker.FindQuoted(items, c); err == nil {
+		if found, err := tracker.FindCriterion(items, c); err == nil {
 			items = slices.DeleteFunc(items, func(i string) bool { return i == found })
 		}
 	}
@@ -262,7 +308,7 @@ func dropCriteria(items, criteria []string) []string {
 
 // readBack checks the tracker now has the criteria on to and none of them
 // on from.
-func readBack(ctx context.Context, g ticketGetter, from, to string, criteria []string) error {
+func readBack(ctx context.Context, g ticketGetter, from, to string, criteria, removed []string) error {
 	if err := onTicket(ctx, g, to, criteria); err != nil {
 		return fmt.Errorf("read back: %w", err)
 	}
@@ -275,11 +321,21 @@ func readBack(ctx context.Context, g ticketGetter, from, to string, criteria []s
 	}
 	items := tracker.CriteriaItems(t.Description)
 	for _, c := range criteria {
-		if tracker.MayHave(items, c) {
-			return fmt.Errorf("read back: %s still has %q, or one that reads like it", from, c)
+		if stillHas(items, c, removed) {
+			return fmt.Errorf("read back: %s still has %q, or one that reads like it (reword that one if it is another criterion)", from, c)
 		}
 	}
 	return nil
+}
+
+// stillHas reports whether items, a source's, may still hold c. One afm
+// removed is gone once no item is it, whatever still looks like it.
+func stillHas(items []string, c string, removed []string) bool {
+	same := func(i string) bool { return tracker.SameCriterion(i, c) }
+	if slices.ContainsFunc(removed, same) {
+		return slices.ContainsFunc(items, same)
+	}
+	return tracker.MayHave(items, c)
 }
 
 // readCriteria is key's criteria as the tracker has them now.

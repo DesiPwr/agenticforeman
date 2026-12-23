@@ -33,12 +33,25 @@ func MayHave(items []string, c string) bool {
 	return slices.ContainsFunc(items, func(i string) bool { return sameWords(i, c) })
 }
 
-// sameWords reports whether two criteria have the same words in order, and
-// link to the same places when both carry links.
+// symbols carry meaning, unlike punctuation: "< 5s" is not "> 5s".
+const symbols = "<>=+%$#&|^~@*\\"
+
+// spaced sets each symbol apart as a word of its own, so it counts however
+// it was spaced.
+var spaced = func() *strings.Replacer {
+	pairs := []string{"!=", " ≠ "}
+	for _, r := range symbols {
+		pairs = append(pairs, string(r), " "+string(r)+" ")
+	}
+	return strings.NewReplacer(pairs...)
+}()
+
+// sameWords reports whether two criteria have the same words and symbols in
+// order, and link to the same places when both carry links.
 func sameWords(a, b string) bool {
 	words := func(s string) []string {
-		return strings.FieldsFunc(strings.ToLower(plainCriterion(s)), func(r rune) bool {
-			return r <= unicode.MaxASCII && !unicode.IsLetter(r) && !unicode.IsDigit(r)
+		return strings.FieldsFunc(spaced.Replace(strings.ToLower(plainCriterion(s))), func(r rune) bool {
+			return r <= unicode.MaxASCII && !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune(symbols, r)
 		})
 	}
 	la, lb := linkTargets(a), linkTargets(b)

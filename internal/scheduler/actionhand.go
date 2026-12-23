@@ -11,29 +11,58 @@ import (
 	"github.com/DesiPwr/agenticforeman/internal/tracker"
 )
 
-// asTicketsHave is each of criteria as the first of keys that has it reads
-// it, so it moves with its links and marks; one on none stays as quoted.
-func asTicketsHave(ctx context.Context, g ticketGetter, criteria []string, keys ...string) []string {
+// asTicketsHave is each of criteria as a ticket reads it, so it moves with
+// its links and marks; one found nowhere stays as quoted. What an earlier
+// try removed comes first, then any ticket's exact match, and only then one
+// that reads like the quote, so a look-alike is not taken for a criterion
+// that is elsewhere as quoted. After a failure the person was told to put
+// it on the targets, so their look-alikes come before the source's.
+func asTicketsHave(ctx context.Context, g ticketGetter, criteria, removed []string, failedBefore bool, from string, targets ...string) []string {
+	keys := append([]string{from}, targets...)
+	lists := criteriaLists(ctx, g, keys)
+	loose := lists
+	if failedBefore {
+		loose = append(criteriaLists(ctx, g, targets), criteriaLists(ctx, g, []string{from})...)
+	}
 	out := slices.Clone(criteria)
+	for i, c := range out {
+		found, ok := findIn([][]string{removed}, c, tracker.FindQuoted)
+		if !ok {
+			found, ok = findIn(lists, c, tracker.FindCriterion)
+		}
+		if !ok {
+			found, ok = findIn(loose, c, tracker.FindQuoted)
+		}
+		if ok {
+			out[i] = found
+		}
+	}
+	return out
+}
+
+// criteriaLists are the criteria of each of keys that can be read; one that
+// cannot is reported by the step that needs it.
+func criteriaLists(ctx context.Context, g ticketGetter, keys []string) [][]string {
 	var lists [][]string
 	for _, key := range keys {
 		if key == "" {
 			continue
 		}
-		// One that cannot be read is reported by the step that needs it.
 		if t, err := g.Get(ctx, key); err == nil {
 			lists = append(lists, tracker.CriteriaItems(t.Description))
 		}
 	}
-	for i, c := range out {
-		for _, items := range lists {
-			if found, err := tracker.FindQuoted(items, c); err == nil {
-				out[i] = found
-				break
-			}
+	return lists
+}
+
+// findIn is the item of the first of lists that find finds c in.
+func findIn(lists [][]string, c string, find func([]string, string) (string, error)) (string, bool) {
+	for _, items := range lists {
+		if found, err := find(items, c); err == nil {
+			return found, true
 		}
 	}
-	return out
+	return "", false
 }
 
 // filedNote finds the ticket keys a person's note says they filed.
