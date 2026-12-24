@@ -6,6 +6,7 @@ import type { FeedItem } from "@/api/types";
 const kindLabels: Record<string, string> = {
   decision: "Decision",
   answer_not_applied: "Answer to apply",
+  criteria_edit: "Criteria to edit",
   question: "Question",
   message: "Message",
   plan: "Plan approval",

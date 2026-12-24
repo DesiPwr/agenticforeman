@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,6 +32,8 @@ func (b *backend) TakeFeedOption(ctx context.Context, it api.FeedItem, option, t
 			return "", err
 		}
 		return fmt.Sprintf("marked decision %d applied by hand", it.Decision), nil
+	case api.InboxCriteriaEdit:
+		return b.takeCriteriaEdit(ctx, it, option, by)
 	case "plan":
 		return b.takePlan(ctx, run, option, text, by)
 	case "merge":
@@ -68,6 +71,25 @@ func (b *backend) TakeFeedOption(ctx context.Context, it api.FeedItem, option, t
 		return b.decideVersion(ctx, news[i].Intake, option, text, by)
 	}
 	return "", fmt.Errorf("a %s item takes no option here: %w", it.Kind, api.ErrInvalid)
+}
+
+// takeCriteriaEdit marks a pending criteria edit made, or tries it again,
+// as afm inbox made and retry do.
+func (b *backend) takeCriteriaEdit(ctx context.Context, it api.FeedItem, option, by string) (string, error) {
+	_, after, _ := strings.Cut(it.ID, ":")
+	id, err := strconv.ParseInt(after, 10, 64)
+	if err != nil {
+		return "", fmt.Errorf("feed item %q names no criteria edit: %w", it.ID, api.ErrInvalid)
+	}
+	call, did := b.MarkCriteriaEditMade, "marked %s's criteria edit made"
+	if option == "retry" {
+		call, did = b.RetryCriteriaEdit, "edited %s's criteria"
+	}
+	res, err := call(ctx, id, by)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf(did, res.Ticket), nil
 }
 
 func (b *backend) takePlan(ctx context.Context, run api.RunRef, option, text, by string) (string, error) {

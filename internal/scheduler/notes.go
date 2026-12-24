@@ -1,16 +1,17 @@
 package scheduler
 
 import (
-	"fmt"
+	"context"
 	"slices"
-	"strings"
 
+	"github.com/DesiPwr/agenticforeman/internal/store"
 	"github.com/DesiPwr/agenticforeman/internal/tracker"
 )
 
 // A ticket's comments are for the people who read it: something they must
 // do, or a change to the ticket. How afm runs (a stall, a hold, a decision
-// about either) stays in the inbox, the timeline and the logs.
+// about either, an edit of its own that failed) stays in the inbox, the
+// timeline and the logs.
 
 // maxSentences is the most a comment says.
 const maxSentences = 3
@@ -19,21 +20,17 @@ const maxSentences = 3
 // description now has.
 const criteriaUpdated = "The acceptance criteria of this ticket were updated after a decision."
 
-// editRequest asks a person to make the change from old's criteria to
-// desc's, which afm could not write itself.
-func editRequest(old, desc string) string {
-	was, now := tracker.CriteriaItems(old), tracker.CriteriaItems(desc)
-	var asks []string
-	if added := missingFrom(now, was); len(added) > 0 {
-		asks = append(asks, "add "+quoted(added)+" to")
+// leaveToOperator keeps a change to key's criteria that afm could not write
+// for the operator, whose inbox lists it until they close it. One that
+// changes no criterion leaves them nothing to do.
+func (s *Scheduler) leaveToOperator(ctx context.Context, key string, add, remove []string, why string) {
+	if len(add)+len(remove) == 0 {
+		return
 	}
-	if dropped := missingFrom(was, now); len(dropped) > 0 {
-		asks = append(asks, "remove "+quoted(dropped)+" from")
+	_, err := s.d.Store.AddCriteriaEdit(ctx, store.CriteriaEdit{RunID: s.cfg.RunID, Ticket: key, Add: add, Remove: remove, Why: why})
+	if err != nil {
+		s.log.Warn("keep a criteria edit for the operator", "ticket", key, "add", add, "remove", remove, "err", err)
 	}
-	if len(asks) == 0 {
-		return "Please check the acceptance criteria of this ticket, which afm could not edit."
-	}
-	return fmt.Sprintf("Please %s the acceptance criteria of this ticket, because afm could not edit them.", strings.Join(asks, " and "))
 }
 
 // missingFrom are the items not in others.

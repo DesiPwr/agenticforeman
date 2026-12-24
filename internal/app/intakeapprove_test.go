@@ -123,6 +123,9 @@ func TestApproveEditReportsAFailedReadBack(t *testing.T) {
 	if got.State != "approved" || got.Tracker == nil || !strings.Contains(got.Tracker.Problem, "BILL-20") {
 		t.Errorf("answer = %+v %+v, want approved with the read-back's problem", got, got.Tracker)
 	}
+	if left := criteriaItemsOf(t, b); len(left) != 1 || left[0].Ticket != "BILL-20" || len(ed.comments) != 0 {
+		t.Errorf("pending = %+v, comments %q; want BILL-20's edit in the inbox and no comment", left, ed.comments)
+	}
 }
 
 // A ticket merged once and since sent back to To Do, as when QA fails it, is
@@ -420,8 +423,8 @@ func checkEditedDescription(t *testing.T, story, want, says string) {
 	}
 }
 
-// A tracker that cannot rewrite criteria gets the change asked for in the
-// comment, and the answer leaves it for a person.
+// A tracker that cannot rewrite criteria gets no comment: the change waits
+// for the operator, and the answer says so.
 func TestApproveEditOnATrackerThatCannotRewrite(t *testing.T) {
 	t.Parallel()
 	b, ed, p := unstartedFixture(t)
@@ -433,9 +436,10 @@ func TestApproveEditOnATrackerThatCannotRewrite(t *testing.T) {
 	if got.Tracker == nil || !strings.Contains(got.Tracker.Problem, "cannot rewrite") {
 		t.Errorf("tracker = %+v, want the problem", got.Tracker)
 	}
-	if len(ed.comments) != 1 || !strings.Contains(ed.comments[0], `"The total is the sum of lines, less discounts."`) ||
-		!strings.Contains(ed.comments[0], "a person approved") {
-		t.Errorf("comments = %q, want the new criterion asked for", ed.comments)
+	left := criteriaItemsOf(t, b)
+	if len(left) != 1 || !strings.Contains(left[0].Text, "Add: The total is the sum of lines, less discounts.") ||
+		!strings.Contains(left[0].Text, "Remove: The total is the sum of lines.") || len(ed.comments) != 0 {
+		t.Errorf("pending = %+v, comments %q; want the change in the inbox and no comment", left, ed.comments)
 	}
 }
 

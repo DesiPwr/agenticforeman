@@ -69,7 +69,11 @@ func (b *backend) inboxItems(ctx context.Context, ref api.RunRef) ([]api.InboxIt
 	if err != nil {
 		return nil, err
 	}
-	asks := slices.Concat(unapplied, decisionItems(open, b.canAsk()))
+	edits, err := b.criteriaEditItems(ctx)
+	if err != nil {
+		return nil, err
+	}
+	asks := slices.Concat(unapplied, decisionItems(open, b.canAsk()), edits)
 	plans, err := b.waitingPlans(ctx)
 	if err != nil {
 		return nil, err

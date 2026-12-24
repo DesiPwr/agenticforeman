@@ -55,6 +55,7 @@ Kinds, and their options:
 | --- | --- | --- |
 | `decision` | a decision put to a person | `1`..`n`: answer with that option (`afm decide`), typed note allowed; the recommended one marked with afm's reason. Undoable |
 | `answer_not_applied` | an answer afm could not apply | `applied`: mark it applied by hand (`afm decide applied`), typed note required. Undoable |
+| `criteria_edit` | a change to a ticket's acceptance criteria that afm could not write (`details` names each criterion to add and remove, and why); listed until closed, whatever became of its run | `made`: mark the change made (`afm inbox made`); `retry`: try the edit again (`afm inbox retry`), which closes the item only when it succeeds. Undoable |
 | `question`, `message` | a builder's question or message to the operator | `reply`: send the typed text to the agent (`afm say`), text required. Undoable |
 | `plan` | a run's plan waiting for approval | `approve` (recommended) (`afm approve`), `reject` (text required), `dismiss` (text required). Undoable |
 | `merge` | a pull request ready to merge | `merge` (`afm merge`). Not undoable |

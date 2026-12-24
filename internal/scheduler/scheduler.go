@@ -143,6 +143,9 @@ type Store interface {
 	ListSubjectEvents(ctx context.Context, runID int64, subject string, kinds ...string) ([]store.Event, error)
 	// ListKindEvents finds the tickets people added to the run by hand.
 	ListKindEvents(ctx context.Context, runID int64, kinds ...string) ([]store.Event, error)
+	// AddCriteriaEdit keeps a criteria edit afm could not write until the
+	// operator closes it.
+	AddCriteriaEdit(ctx context.Context, e store.CriteriaEdit) (store.CriteriaEdit, error)
 }
 
 // Surfaces is the plan graph and the leases on shared surfaces. *store.Store

@@ -38,7 +38,8 @@ Commands that call the local API (start it first with afm serve):
   status    Show a run and its tickets (--tickets for the ticket list)
   stop      Stop a run cleanly
   inbox     Show what needs you: every running run's items, or one run's with --run;
-            afm inbox --wait [--since <mark>] waits until every server's feed changes, then prints it and its mark
+            afm inbox --wait [--since <mark>] waits until every server's feed changes, then prints it and its mark;
+            afm inbox made <id> | retry <id> closes, or tries again, a criteria edit afm could not make
   questions Show the questions agents asked
   decide    Answer a decision put to you: afm decide <id> <option> [note];
             afm decide ask <id> asks it in the tracker instead;

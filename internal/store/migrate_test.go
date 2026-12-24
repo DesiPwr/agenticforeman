@@ -94,6 +94,7 @@ var appliedMigrations = []string{
 	"9a0109d51b15a1331bfc79558a0ff85bda0d3f11600b58cbe06bd449b3cbd420",
 	"466ca9bc6975eb6cadc9d1bb1ba251fb2ddd34d8df8573bb4ad6ba7a5bbc6a12",
 	"7c79d1a8cb3503c04db786346bea03885eda64605e65ba95408904462285c9df",
+	"bf6a54e8c2840ff3c5cedbe825271081ed4d4361237a23efee74297f862a81e5",
 }
 
 func TestAppliedMigrationsAreNeverEdited(t *testing.T) {
@@ -171,7 +172,9 @@ func TestEveryRecordCarriesItsRunID(t *testing.T) {
 		// measured use, which like a stack peak is measured across runs, and
 		// the server's settings, which are the server's, and the machine a
 		// person pinned a ticket to, which holds for every run that builds it
-		// until it is removed. A decision has a run or an intake:
+		// until it is removed, and a criteria edit afm could not write, which
+		// waits for the operator after its run ends and may come from an
+		// intake, with no run. A decision has a run or an intake:
 		// checkRunOrIntake checks it.
 		if slices.Contains([]string{"projects", "project_changes", "stack_peaks", "intake_docs", "intake_clauses",
 			"intake_ledger", "intake_drafts", "intake_proposals", "intake_events", "person_decisions",
@@ -179,7 +182,7 @@ func TestEveryRecordCarriesItsRunID(t *testing.T) {
 			"switches", "machines", "machine_history", "machine_figures",
 			"join_links", "machine_joins", "worker_settings", "worker_refusals",
 			"machine_resources", "machine_alerts", "machine_suggestions", "review_waivers", "check_usage", "server_settings",
-			"ticket_pins"}, table) {
+			"ticket_pins", "criteria_edits"}, table) {
 			continue
 		}
 		var notNull, refs int
