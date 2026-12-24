@@ -1123,6 +1123,21 @@ var migrations = []string{
 		pinned_by  TEXT NOT NULL,
 		created_at TEXT NOT NULL
 	);`,
+	// 82: changes to a ticket's acceptance criteria that afm could not
+	// write, pending until a person closes each. One change is pending once.
+	`CREATE TABLE criteria_edits (
+		id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		run_id     INTEGER NOT NULL,
+		ticket     TEXT NOT NULL,
+		change     TEXT NOT NULL,
+		adds       TEXT NOT NULL,
+		removes    TEXT NOT NULL,
+		why        TEXT NOT NULL,
+		created_at TEXT NOT NULL,
+		closed_at  TEXT NOT NULL DEFAULT '',
+		closed_by  TEXT NOT NULL DEFAULT ''
+	);
+	CREATE UNIQUE INDEX criteria_edits_pending ON criteria_edits(ticket, change) WHERE closed_at = '';`,
 }
 
 // migrate brings the schema up to date. Several afm processes may open one

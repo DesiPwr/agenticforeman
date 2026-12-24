@@ -255,7 +255,7 @@ func cmpBy(by string) string {
 // starts from the description as the tracker has it, so the rest of the
 // ticket, which a person may have edited there, is kept unless the change
 // itself rewrites it (a clause id it names); the answer says which. A tracker that cannot rewrite, or a read-back that misses
-// them, is left for a person, whom the comment asks to make the change.
+// them, leaves the change in the operator's inbox, with no comment.
 func (a approval) rewrite(ctx context.Context) api.ProposalTracker {
 	out := api.ProposalTracker{Action: api.TrackerUpdated, Description: api.DescriptionKept}
 	key := a.tk.Key
@@ -267,18 +267,37 @@ func (a approval) rewrite(ctx context.Context) api.ProposalTracker {
 	if w, ok := a.ed.(tracker.DescriptionWriter); ok {
 		out.Problem = a.write(ctx, w, desc)
 	} else {
-		out.Problem = fmt.Sprintf("the tracker cannot rewrite %s's criteria; the comment has them for a person to write", key)
+		out.Problem = fmt.Sprintf("the tracker cannot rewrite %s's criteria", key)
 	}
-	body := a.comment()
-	switch {
-	case out.Problem != "":
-		body += fmt.Sprintf(" Please put %q in its acceptance criteria in place of %q.", oneLine(a.p.NewText), oneLine(a.p.OldText))
-	case out.Description == api.DescriptionRewritten:
-		body += fmt.Sprintf(" Its acceptance criteria were updated to match. Its description now names %s instead of %s.", a.p.NewClause, a.p.OldClause)
-	default:
-		body += " Its acceptance criteria were updated to match."
+	if out.Problem != "" {
+		return a.leaveToOperator(ctx, desc, out)
+	}
+	body := a.comment() + " Its acceptance criteria were updated to match."
+	if out.Description == api.DescriptionRewritten {
+		body += fmt.Sprintf(" Its description now names %s instead of %s.", a.p.NewClause, a.p.OldClause)
 	}
 	return a.post(ctx, body, out)
+}
+
+// leaveToOperator keeps the criteria change from the ticket's to desc's,
+// which could not be written, in the operator's inbox.
+func (a approval) leaveToOperator(ctx context.Context, desc string, out api.ProposalTracker) api.ProposalTracker {
+	was, now := tracker.CriteriaItems(a.tk.Description), tracker.CriteriaItems(desc)
+	missing := func(items, others []string) []string {
+		return slices.DeleteFunc(slices.Clone(items), func(i string) bool {
+			return slices.ContainsFunc(others, func(o string) bool { return tracker.SameCriterion(i, o) })
+		})
+	}
+	e := store.CriteriaEdit{Ticket: a.tk.Key, Add: missing(now, was), Remove: missing(was, now), Why: out.Problem}
+	if len(e.Add)+len(e.Remove) == 0 {
+		return out
+	}
+	if _, err := a.b.st.AddCriteriaEdit(ctx, e); err != nil {
+		out.Problem = joinProblems(out.Problem, err.Error())
+		return out
+	}
+	out.Problem += "; the change is in the inbox"
+	return out
 }
 
 // write sets the description and reads it back, returning what a person

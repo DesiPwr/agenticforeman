@@ -162,6 +162,8 @@ type FeedPeer struct {
 // unique on its server.
 func FeedID(it InboxItem) string {
 	switch it.Kind {
+	case InboxCriteriaEdit:
+		return fmt.Sprintf("%s:%d", it.Kind, it.CriteriaEdit)
 	case "decision", InboxAnswerNotApplied:
 		return fmt.Sprintf("%s:%d", it.Kind, it.Decision)
 	case "plan", "tracker", InboxUsageLimit:

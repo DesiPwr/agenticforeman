@@ -689,6 +689,8 @@ export interface InboxItem {
   // text saying "waits for <surface>, held by <ticket>".
   // answer_not_applied is the notice that an answered decision's run
   // ended before it applied the answer; text gives the command that does.
+  // criteria_edit is a change to a ticket's acceptance criteria that afm
+  // could not write; criteria_edit is its number.
   kind:
     | "decision"
     | "plan"
@@ -706,6 +708,7 @@ export interface InboxItem {
     | "low_disk"
     | "lease"
     | "answer_not_applied"
+    | "criteria_edit"
     | (string & {});
   subject: string;
   text: string;
@@ -719,6 +722,7 @@ export interface InboxItem {
   decision?: number;
   options?: string[];
   can_ask?: boolean;
+  criteria_edit?: number;
   // intake and version are on a followed document's item: the intake its
   // new version was taken in as, and what that version brought.
   intake?: number;
@@ -1723,6 +1727,7 @@ export interface FeedItem {
   kind:
     | "decision"
     | "answer_not_applied"
+    | "criteria_edit"
     | "question"
     | "message"
     | "plan"

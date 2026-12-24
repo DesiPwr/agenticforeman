@@ -129,6 +129,9 @@ func (a App) parseAPI(name string, args []string) (apiCall, error) {
 		if len(args) > 0 && args[0] == "dismiss" {
 			return a.parseDismiss(args[1:])
 		}
+		if len(args) > 0 && (args[0] == "made" || args[0] == "retry") {
+			return a.parseCriteriaEdit(args[0], args[1:])
+		}
 		return a.parseInbox(args)
 	}
 	return a.parseRunOnly(name, args)
@@ -149,6 +152,31 @@ func (a App) parseDismiss(args []string) (apiCall, error) {
 			return err //nolint:wrapcheck // the client's errors name the call
 		}
 		return say(w, "Dismissed %s of run %d from the inbox: %s\n", res.Ticket, res.RunID, res.Reason)
+	}, nil
+}
+
+// parseCriteriaEdit reads `afm inbox made <id>` and `afm inbox retry <id>`:
+// mark a pending criteria edit made, or have afm try it again.
+func (a App) parseCriteriaEdit(verb string, args []string) (apiCall, error) {
+	var id int64
+	if len(args) == 1 {
+		id, _ = strconv.ParseInt(args[0], 10, 64)
+	}
+	if id <= 0 {
+		fmt.Fprintf(a.Stderr, "afm inbox %s: usage: afm inbox %s <id>; afm inbox lists the ids\n", verb, verb)
+		return nil, errUsage
+	}
+	by := cmp.Or(a.getenv("USER"), "operator")
+	return func(ctx context.Context, c *api.Client, w io.Writer) error {
+		call, did := c.MarkCriteriaEditMade, "Criteria edit %d of %s is marked made.\n"
+		if verb == "retry" {
+			call, did = c.RetryCriteriaEdit, "Criteria edit %d: %s's criteria are edited.\n"
+		}
+		res, err := call(ctx, id, by)
+		if err != nil {
+			return err //nolint:wrapcheck // the server's error says why
+		}
+		return say(w, did, res.ID, res.Ticket)
 	}, nil
 }
 

@@ -271,14 +271,18 @@ func (s *Scheduler) rewrite(ctx context.Context, l *loop, a *applying, rw plan.R
 	old := a.in.Tickets[i].Description
 	desc := tracker.ReplaceCriteria(old, rw.Criteria)
 	w, ok := s.d.Tracker.(tracker.DescriptionWriter)
+	unwritten := func(why string) {
+		was, now := tracker.CriteriaItems(old), tracker.CriteriaItems(desc)
+		s.leaveToOperator(ctx, rw.Ticket, missingFrom(now, was), missingFrom(was, now), why)
+	}
 	switch {
 	case !ok:
-		s.log.Warn("the tracker cannot rewrite criteria; its comment asks a person to", "ticket", rw.Ticket)
-		a.changed[rw.Ticket] = append(a.changed[rw.Ticket], editRequest(old, desc))
+		s.log.Warn("the tracker cannot rewrite criteria; the operator is asked to", "ticket", rw.Ticket)
+		unwritten("the tracker cannot rewrite criteria")
 	default:
 		if err := w.SetDescription(ctx, rw.Ticket, desc); err != nil {
 			s.log.Warn("rewrite criteria", "ticket", rw.Ticket, "err", err)
-			a.changed[rw.Ticket] = append(a.changed[rw.Ticket], editRequest(old, desc))
+			unwritten(err.Error())
 			break
 		}
 		a.changed[rw.Ticket] = append(a.changed[rw.Ticket], criteriaUpdated)

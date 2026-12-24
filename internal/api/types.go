@@ -743,6 +743,9 @@ type InboxItem struct {
 	Options  []string `json:"options,omitempty"`
 	// CanAsk is true when the decision can be asked in the pack's tracker.
 	CanAsk bool `json:"can_ask,omitempty"`
+	// CriteriaEdit is the pending edit of a criteria_edit item, which
+	// afm inbox made and retry name.
+	CriteriaEdit int64 `json:"criteria_edit,omitempty"`
 	// Intake is the intake a followed document's item is about, and
 	// Version what its new version brought; both only on document items.
 	Intake  int64        `json:"intake,omitempty"`

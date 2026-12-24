@@ -136,9 +136,11 @@ func quoting(r decision.Request, criterion string) decision.Request {
 func (s *Scheduler) moveCriterion(ctx context.Context, d store.PersonDecision, r decision.Request, filed string, byHand bool) error {
 	w := s.criteriaWriter()
 	if w == nil {
-		for _, key := range slices.Concat([]string{r.Ticket}, r.MoveTo) {
-			s.comment(ctx, key, fmt.Sprintf("Please %s, as decided for %s, because afm cannot edit criteria in this tracker.", r.What(), r.Ticket))
+		why := fmt.Sprintf("afm cannot edit criteria in this tracker; decision %d for %s was to %s", d.ID, r.Ticket, r.What())
+		for _, key := range r.MoveTo {
+			s.leaveToOperator(ctx, key, []string{r.Criterion}, nil, why)
 		}
+		s.leaveToOperator(ctx, r.Ticket, nil, []string{r.Criterion}, why)
 		return nil
 	}
 	split := splitsOff(r)

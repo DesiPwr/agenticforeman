@@ -175,6 +175,8 @@ func (fc *feedReads) dress(ctx context.Context, fi *api.FeedItem, it api.InboxIt
 	switch it.Kind {
 	case "decision", api.InboxAnswerNotApplied:
 		return fc.decision(ctx, fi)
+	case api.InboxCriteriaEdit:
+		dressCriteriaEdit(fi, it)
 	case "plan":
 		return fc.planItem(ctx, fi, r)
 	case "question", "message":
@@ -251,6 +253,14 @@ func (fc *feedReads) decision(ctx context.Context, fi *api.FeedItem) error {
 		fi.Options = append(fi.Options, opt)
 	}
 	return nil
+}
+
+func dressCriteriaEdit(fi *api.FeedItem, it api.InboxItem) {
+	fi.Title = it.Ticket + ": change its acceptance criteria"
+	fi.Options = []api.FeedOption{
+		{ID: "made", Label: "I made the change", Undo: true},
+		{ID: "retry", Label: "Try again", Why: "afm writes the change to the ticket", Undo: true},
+	}
 }
 
 // planItem dresses a plan waiting for approval, read as saved: it has not
