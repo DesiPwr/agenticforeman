@@ -2,12 +2,16 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/DesiPwr/agenticforeman/internal/api"
+	"github.com/DesiPwr/agenticforeman/internal/cli"
 	"github.com/DesiPwr/agenticforeman/internal/store"
 	"github.com/DesiPwr/agenticforeman/internal/tracker"
 )
@@ -129,6 +133,68 @@ func TestARetryThatFailsKeepsTheCriteriaEdit(t *testing.T) {
 	left := criteriaItemsOf(t, f.b)
 	if len(left) != 1 || left[0].CriteriaEdit != it.CriteriaEdit || !strings.Contains(left[0].Reason, "reads back") {
 		t.Errorf("left = %+v, want the same edit with the new reason", left)
+	}
+}
+
+// fakeIssueGH puts on PATH a gh that keeps one issue, acme/api#30, reading as
+// before until it is patched and as after from then on. Any other call fails.
+func fakeIssueGH(t *testing.T, before, after string) {
+	t.Helper()
+	dir := t.TempDir()
+	for name, body := range map[string]string{"before": before, "after": after} {
+		issue, err := json.Marshal(map[string]any{"number": 30, "state": "open", "body": body})
+		if err != nil {
+			t.Fatal(err)
+		}
+		reply := "HTTP/2.0 200 OK\r\nContent-Type: application/json\r\n\r\n" + string(issue)
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(reply), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	script := `#!/bin/sh
+cd "$(dirname "$0")" || exit 1
+case "$*" in
+*repos/acme/api/issues/30*) ;;
+*) echo "unexpected: $*" >&2; exit 1 ;;
+esac
+case "$*" in
+*PATCH*) cat >/dev/null; : >patched ;;
+esac
+if [ -f patched ]; then cat after; else cat before; fi
+`
+	//nolint:gosec // G306: the fake gh must be executable.
+	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// A run started on a repository with no pack and no kept project keeps its
+// tickets there, so a retry opens that repository's tracker.
+func TestARetryOpensTheTrackerTheRunUsed(t *testing.T) {
+	f := newBackendFixture(t)
+	ctx := context.Background()
+	fakeIssueGH(t, "## Acceptance criteria\n\n* Old.\n", "## Acceptance criteria\n\n* New.\n")
+	// The server's own editor, as afm serve opens it, not the fixture's.
+	f.b.cfg.Editor = nil
+	f.b.cfg = withRealTrackers(f.b.cfg, f.st)
+	options, err := json.Marshal(cli.RunOptions{GitHubRepo: "acme/api", Team: "DEV"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.SetRunStart(ctx, f.run.ID, string(options)); err != nil {
+		t.Fatal(err)
+	}
+	e, err := f.st.AddCriteriaEdit(ctx, store.CriteriaEdit{RunID: f.run.ID, Ticket: "DEV-30", Why: "GitHub was down",
+		Add: []string{"New."}, Remove: []string{"Old."}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.b.RetryCriteriaEdit(ctx, e.ID, "ann"); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if left := criteriaItemsOf(t, f.b); len(left) != 0 {
+		t.Errorf("left = %+v, want it closed", left)
 	}
 }
 

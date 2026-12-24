@@ -84,8 +84,8 @@ func criteriaEditErr(err error) error {
 	return apiErr(err)
 }
 
-// editorOf is the tracker of e's ticket: that of the pack its run was
-// started with, else the server's.
+// editorOf is the tracker of e's ticket: the one its run used, from the
+// run's pack and repository, else the server's.
 func (b *backend) editorOf(ctx context.Context, e store.CriteriaEdit) (ticketEditor, error) {
 	if e.RunID == 0 {
 		return b.cfg.Editor()
@@ -101,14 +101,22 @@ func (b *backend) editorOf(ctx context.Context, e store.CriteriaEdit) (ticketEdi
 	if err != nil {
 		return nil, err
 	}
-	if !ok || o.Pack == "" {
+	if !ok {
 		return b.cfg.Editor()
 	}
-	p, err := b.packOf(ctx, o.Pack)
-	if err != nil {
-		return nil, err
+	p := b.cfg.Pack
+	if o.Pack != "" {
+		if p, err = b.packOf(ctx, o.Pack); err != nil {
+			return nil, err
+		}
 	}
-	return openServerTracker(p, os.Getenv, b.cfg.Linear, b.st)
+	// As the run opened it: with no repository in the pack, its tickets are
+	// the run's own repository's issues, whether or not a project keeps it.
+	own := p.ForRepo(o.GitHubRepo, o.Team)
+	if o.Pack == "" && own.Tracker.Repo == p.Tracker.Repo {
+		return b.cfg.Editor()
+	}
+	return openServerTracker(own, os.Getenv, b.cfg.Linear, b.st)
 }
 
 // pendingChange is what of e a ticket with items still lacks, and the items
