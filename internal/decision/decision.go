@@ -172,7 +172,10 @@ func Waits(d store.PersonDecision) string {
 	if d.State == store.PersonDecisionAnswered {
 		return fmt.Sprintf("waits for decision %d, answered by %s, to be applied", d.ID, d.AnsweredBy)
 	}
-	return fmt.Sprintf("%s %d: %s (afm decide %d <option>)", WaitingForYou, d.ID, strings.TrimRight(d.Question, "?. "), d.ID)
+	// A question may carry a report under its first paragraph, which is
+	// read on the item itself rather than on every line that waits for it.
+	asked, _, _ := strings.Cut(d.Question, "\n\n")
+	return fmt.Sprintf("%s %d: %s (afm decide %d <option>)", WaitingForYou, d.ID, strings.TrimRight(asked, "?. "), d.ID)
 }
 
 // TrackerStore is what the tracker side needs of the store. *store.Store

@@ -45,12 +45,10 @@ type mergeFinder interface {
 	FindMerged(ctx context.Context, head, text string) ([]github.MergedPull, error)
 }
 
-// ticketMover moves a ticket to a status and comments on it. Every tracker
-// is one.
+// ticketMover reads a ticket and moves it to a status. Every tracker is one.
 type ticketMover interface {
 	ticketGetter
 	MoveTo(ctx context.Context, key, target string) error
-	Comment(ctx context.Context, key, body string) error
 }
 
 // startSweep sweeps now and then every interval until the returned stop is
@@ -174,7 +172,7 @@ func (m *merges) check(ctx context.Context, r store.Run, t store.Ticket) error {
 	if err != nil || !ok {
 		return err
 	}
-	record, err := m.settleMove(ctx, r, t, func(ctx context.Context) error { return m.moveDone(ctx, t, pr) })
+	record, err := m.settleMove(ctx, r, t, func(ctx context.Context) error { return m.moveDone(ctx, t) })
 	if err != nil || !record {
 		return err
 	}
@@ -262,12 +260,12 @@ func (m *merges) finder(repo string) (mergeFinder, error) {
 	return f, nil
 }
 
-// moveDone moves the ticket to the tracker's done status with a comment
-// naming the merge, as for a merge afm saw, unless its status is past
-// afm's own: a tester has moved it on, and the tracker is left as it is.
-// A move that fails but leaves it past them, as a tracker's
-// read-back of a ticket a tester moved on does, counts as done.
-func (m *merges) moveDone(ctx context.Context, t store.Ticket, pr github.MergedPull) error {
+// moveDone moves the ticket to the tracker's done status, as for a merge
+// afm saw, unless its status is past afm's own: a tester has moved it on,
+// and the tracker is left as it is. A move that fails but leaves it past
+// them, as a tracker's read-back of a ticket a tester moved on does, counts
+// as done.
+func (m *merges) moveDone(ctx context.Context, t store.Ticket) error {
 	if m.mover == nil {
 		open := m.b.cfg.Mover
 		if open == nil {
@@ -296,9 +294,6 @@ func (m *merges) moveDone(ctx context.Context, t store.Ticket, pr github.MergedP
 			return nil
 		}
 		return fmt.Errorf("move it to %s: %w", done, err)
-	}
-	if err := m.mover.Comment(ctx, t.Key, mergedPrefix+pr.URL); err != nil {
-		return fmt.Errorf("comment on the merge: %w", err)
 	}
 	return nil
 }

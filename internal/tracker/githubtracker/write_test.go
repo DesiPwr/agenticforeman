@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/DesiPwr/agenticforeman/internal/tracker"
 )
@@ -135,14 +136,15 @@ func TestCommentsAndTheirAuthors(t *testing.T) {
 	t.Parallel()
 	f := newFake()
 	n := f.add(fakeIssue{title: "T"})
-	f.comments = []fakeComment{{id: 1, issue: n, body: "Answer: 2", user: "ann"}, {id: 2, issue: n + 1, body: "elsewhere"}}
+	f.comments = []fakeComment{{id: 1, issue: n, body: "Answer: 2", user: "ann", at: "2026-03-01T12:00:00Z"}, {id: 2, issue: n + 1, body: "elsewhere"}}
 	tr := newTracker(t, f)
 	ctx := context.Background()
 	if err := tr.Comment(ctx, tr.Key(n), "  PR opened \n"); err != nil {
 		t.Fatalf("Comment: %v", err)
 	}
 	got, err := tr.Comments(ctx, tr.Key(n))
-	want := []tracker.Comment{{Author: "ann", Body: "Answer: 2"}, {Author: "operator", Body: "  PR opened \n"}}
+	want := []tracker.Comment{{Author: "ann", Body: "Answer: 2", At: time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)},
+		{Author: "operator", Body: "  PR opened \n"}}
 	if err != nil || !slices.Equal(got, want) {
 		t.Fatalf("Comments = %+v, %v; want %+v", got, err, want)
 	}

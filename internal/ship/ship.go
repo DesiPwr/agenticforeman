@@ -20,7 +20,6 @@ type Tracker interface {
 	// has done is not moved again.
 	Get(ctx context.Context, key string) (tracker.Ticket, error)
 	MoveTo(ctx context.Context, key, state string) error
-	Comment(ctx context.Context, key, body string) error
 }
 
 // Host is the part of the code host shipping needs.
@@ -134,13 +133,11 @@ type Polled struct {
 	Unmoved []Unmoved
 }
 
-// Unmoved is a merged ticket whose tracker move failed. NoChange is one
-// finished without a pull request, as its branch changed no file.
+// Unmoved is a merged ticket whose tracker move failed.
 type Unmoved struct {
 	Merged
-	URL      string
-	Err      error
-	NoChange bool
+	URL string
+	Err error
 }
 
 // New checks cfg and returns a publisher.
@@ -198,11 +195,6 @@ func (p *Publisher) Publish(ctx context.Context, t Ticket, w Work) (github.PR, e
 	// of a done state.
 	if !p.pastMerge(ctx, t.Key) {
 		if err := p.tracker.MoveTo(ctx, t.Key, p.cfg.ReviewState); err != nil {
-			return pr, fmt.Errorf("ship %s: %w", t.Key, err)
-		}
-	}
-	if !found {
-		if err := p.tracker.Comment(ctx, t.Key, "Pull request opened: "+pr.URL); err != nil {
 			return pr, fmt.Errorf("ship %s: %w", t.Key, err)
 		}
 	}
@@ -406,9 +398,9 @@ func body(t Ticket, w Work, criteria string) string {
 }
 
 // Poll checks each waiting pull request once. A merged one moves its ticket
-// to the done state with a comment naming the pull request. A merged pull
-// request is reported merged whatever the tracker does: a move
-// that failed is in Unmoved as well, for the caller to try again with
+// to the done state. A merged pull request is reported merged whatever the
+// tracker does: a move that failed is in Unmoved as well, for the caller to
+// try again with
 // FinishMerge, and is not among the errors. One failure does not stop the
 // rest; all failures to read a pull request are returned together.
 func (p *Publisher) Poll(ctx context.Context, waiting []Waiting) (Polled, error) {
@@ -436,10 +428,10 @@ func (p *Publisher) Poll(ctx context.Context, waiting []Waiting) (Polled, error)
 	return res, errors.Join(errs...)
 }
 
-// FinishMerge moves a merged ticket to the done state with a comment naming
-// its merge. A ticket the tracker already has at or past the done state, as
-// a tracker that closes a ticket on its merge does, is left as it is with
-// nothing written; so is one whose move reads back past it.
+// FinishMerge moves a merged ticket to the done state. A ticket the tracker
+// already has at or past it, as a tracker that closes a ticket on its merge
+// does, is left as it is with nothing written; so is one whose move reads
+// back past it.
 func (p *Publisher) FinishMerge(ctx context.Context, u Unmoved) error {
 	if p.pastMerge(ctx, u.Key) {
 		return nil
@@ -449,13 +441,6 @@ func (p *Publisher) FinishMerge(ctx context.Context, u Unmoved) error {
 			return nil
 		}
 		return fmt.Errorf("move merged %s: %w", u.Key, err)
-	}
-	// RecordNoChange already said why the ticket is done.
-	if u.NoChange {
-		return nil
-	}
-	if err := p.tracker.Comment(ctx, u.Key, "Merged: "+u.URL); err != nil {
-		return fmt.Errorf("comment on merged %s: %w", u.Key, err)
 	}
 	return nil
 }

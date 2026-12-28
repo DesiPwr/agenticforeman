@@ -84,7 +84,7 @@ func (c *Client) Comments(ctx context.Context, key string) ([]tracker.Comment, e
 	slices.SortStableFunc(nodes, func(a, b commentNode) int { return a.CreatedAt.Compare(b.CreatedAt) })
 	cs := make([]tracker.Comment, 0, len(nodes))
 	for _, n := range nodes {
-		cm := tracker.Comment{Body: n.Body}
+		cm := tracker.Comment{Body: n.Body, At: n.CreatedAt}
 		if n.User != nil {
 			cm.Author = n.User.Name
 		}

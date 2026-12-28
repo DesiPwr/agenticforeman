@@ -59,7 +59,7 @@ func TestABounceResumesTheBuilderWithTheTestersComments(t *testing.T) {
 	if first.SessionID != "sess-old" {
 		t.Errorf("resumed session %q, want sess-old", first.SessionID)
 	}
-	for _, want := range []string{"QA", "the login button does nothing on Safari", "#50"} {
+	for _, want := range []string{"QA", "the login button does nothing on Safari", "#50", "The earlier merged change did not satisfy"} {
 		if !strings.Contains(first.Prompt, want) {
 			t.Errorf("first prompt lacks %q:\n%s", want, first.Prompt)
 		}
@@ -259,7 +259,8 @@ func TestAQAReworkPlannedByNameBriefsTheTestersComments(t *testing.T) {
 		t.Fatalf("%d builders started, want one", len(r.builder.starts))
 	}
 	brief := r.builder.starts[0].Brief
-	for _, want := range []string{"QA sent this ticket back", "FND-XY-4133-001: AC-08 failed", "already has the merged work"} {
+	for _, want := range []string{"QA sent this ticket back", "FND-XY-4133-001: AC-08 failed", "already has the merged work",
+		"The earlier merged change did not satisfy"} {
 		if !strings.Contains(brief, want) {
 			t.Errorf("brief lacks %q:\n%s", want, brief)
 		}

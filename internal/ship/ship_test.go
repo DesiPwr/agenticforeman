@@ -165,8 +165,8 @@ func TestPublish(t *testing.T) {
 	if want := []string{"DEV-27>In Review"}; !slices.Equal(tr.moves, want) {
 		t.Errorf("moves = %v, want %v", tr.moves, want)
 	}
-	if len(tr.comments) != 1 || !strings.Contains(tr.comments[0], pr.URL) {
-		t.Errorf("comments = %v, want one naming %s", tr.comments, pr.URL)
+	if len(tr.comments) != 0 || pr.URL == "" {
+		t.Errorf("comments = %v, want none for pull request %q", tr.comments, pr.URL)
 	}
 }
 
@@ -437,8 +437,8 @@ func TestPublishAgainReusesTheOpenPR(t *testing.T) {
 	if second != first || len(host.created) != 1 {
 		t.Errorf("second Publish = %+v after %d creates, want the same PR and one create", second, len(host.created))
 	}
-	if len(tr.comments) != 1 {
-		t.Errorf("comments = %v, want only the first", tr.comments)
+	if len(tr.comments) != 0 {
+		t.Errorf("comments = %v, want none for a pull request", tr.comments)
 	}
 }
 
@@ -495,8 +495,8 @@ func TestMergeMovesTicketToDoneWithinOnePoll(t *testing.T) {
 	if want := []string{"DEV-27>Done"}; !slices.Equal(tr.moves, want) {
 		t.Errorf("moves = %v, want %v", tr.moves, want)
 	}
-	if len(tr.comments) != 1 || !strings.HasSuffix(tr.comments[0], "Merged: https://github.com/o/r/pull/11") {
-		t.Errorf("comments = %v, want one naming the pull request and no commit", tr.comments)
+	if len(tr.comments) != 0 {
+		t.Errorf("comments = %v, want none for a merge", tr.comments)
 	}
 }
 
@@ -587,9 +587,9 @@ func (r *raceTracker) MoveTo(_ context.Context, key, state string) error {
 	return fmt.Errorf("move %s to %s: reads back as %q: %w", key, state, r.to, tracker.ErrReadBack)
 }
 
-// FinishMerge tries a failed after-merge move again: it moves and comments
-// once the tracker takes it, and writes nothing once the tracker has the
-// ticket past the merge state.
+// FinishMerge tries a failed after-merge move again: it moves once the
+// tracker takes it, and writes nothing once the tracker has the ticket past
+// the merge state.
 func TestFinishMergeMovesOrFindsItDone(t *testing.T) {
 	t.Parallel()
 	p, tr, _, _ := setup(t)
@@ -603,14 +603,14 @@ func TestFinishMergeMovesOrFindsItDone(t *testing.T) {
 	if err := p.FinishMerge(context.Background(), u); err != nil {
 		t.Fatalf("FinishMerge: %v", err)
 	}
-	if !slices.Equal(tr.moves, []string{"DEV-4>Done"}) || len(tr.comments) != 1 || !strings.HasSuffix(tr.comments[0], "Merged: "+u.URL) {
-		t.Errorf("moves %v, comments %v; want DEV-4 moved to Done with a comment naming its merge", tr.moves, tr.comments)
+	if !slices.Equal(tr.moves, []string{"DEV-4>Done"}) || len(tr.comments) != 0 {
+		t.Errorf("moves %v, comments %v; want DEV-4 moved to Done with no comment", tr.moves, tr.comments)
 	}
 	tries := tr.tries
 	if err := p.FinishMerge(context.Background(), Unmoved{Merged: Merged{Key: "DEV-5", PR: 5}}); err != nil {
 		t.Fatalf("FinishMerge of a Done ticket: %v", err)
 	}
-	if tr.tries != tries || len(tr.comments) != 1 {
+	if tr.tries != tries || len(tr.comments) != 0 {
 		t.Errorf("wrote to a ticket the tracker has Done")
 	}
 }

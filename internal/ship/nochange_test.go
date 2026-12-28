@@ -64,27 +64,16 @@ func checkRefusal(t *testing.T, err error, want string, isNone bool) {
 	}
 }
 
-func TestRecordNoChangeKeepsTheCommentWithinATrackersLimit(t *testing.T) {
-	p, tr, _, _ := setup(t)
-	n := &NoChange{Summary: "ran it", Commits: []string{strings.Repeat("é", maxRecord)}}
-	if err := p.RecordNoChange(context.Background(), "DEV-27", n); err != nil {
-		t.Fatalf("RecordNoChange: %v", err)
+func TestNoChangeReportKeepsWhatTheBuilderRecordedWithinALimit(t *testing.T) {
+	got := (&NoChange{Summary: "ran it", Commits: []string{"chore: repaired 3 rows"}}).Report()
+	for _, want := range []string{"ran it", "chore: repaired 3 rows"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("report = %q, want it to hold %q", got, want)
+		}
 	}
-	got := strings.TrimPrefix(tr.comments[0], "DEV-27: ")
-	if len(got) > maxRecord || !utf8.ValidString(got) || !strings.HasSuffix(got, "(cut short)") {
-		t.Errorf("comment is %d bytes, valid %v, ending %q", len(got), utf8.ValidString(got), got[len(got)-20:])
-	}
-}
-
-// A ticket finished with no pull request is moved as a merged one, with no
-// comment naming a merge.
-func TestFinishMergeOfNoChangeMovesWithoutAComment(t *testing.T) {
-	p, tr, _, _ := setup(t)
-	if err := p.FinishMerge(context.Background(), Unmoved{Merged: Merged{Key: "DEV-27"}, NoChange: true}); err != nil {
-		t.Fatalf("FinishMerge: %v", err)
-	}
-	if !slices.Equal(tr.moves, []string{"DEV-27>Done"}) || len(tr.comments) != 0 {
-		t.Errorf("moves = %v, comments = %v", tr.moves, tr.comments)
+	got = (&NoChange{Summary: "ran it", Commits: []string{strings.Repeat("é", maxReport)}}).Report()
+	if len(got) > maxReport || !utf8.ValidString(got) || !strings.HasSuffix(got, "(cut short)") {
+		t.Errorf("report is %d bytes, valid %v, ending %q", len(got), utf8.ValidString(got), got[len(got)-20:])
 	}
 }
 

@@ -309,6 +309,16 @@ func TestHolding(t *testing.T) {
 	}
 }
 
+// A report under a question's first paragraph stays on the item: the line
+// that waits for it shows only what is asked.
+func TestWaitsShowsOnlyAQuestionsFirstParagraph(t *testing.T) {
+	t.Parallel()
+	d := store.PersonDecision{ID: 3, Question: "Build DEV-1 again?\n\n## What the builder reported\n\nnothing to do"}
+	if got, want := Waits(d), "waiting for your decision 3: Build DEV-1 again (afm decide 3 <option>)"; got != want {
+		t.Errorf("Waits = %q, want %q", got, want)
+	}
+}
+
 // ownerOnly is that decision as the rule files it in the tracker: it
 // names the requirement it would change, says only the product owner can
 // decide it, and gives its one-line question, its question in full being

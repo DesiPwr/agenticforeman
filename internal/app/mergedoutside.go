@@ -113,7 +113,7 @@ func (m *merges) moveDoneIfNewest(ctx context.Context, t store.Ticket, pr github
 		m.b.cfg.Log.Info("a newer run has the ticket: the tracker is left as it is", "ticket", t.Key, "pr", pr.Number)
 		return nil
 	}
-	return m.moveDone(ctx, t, pr)
+	return m.moveDone(ctx, t)
 }
 
 // recordPRMerge records t's merge if GitHub merged its pull request and

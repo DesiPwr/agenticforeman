@@ -150,7 +150,7 @@ func testerSaid(r store.Resume) string {
 	if r.Note == "" {
 		return "The tester left no comments. Check every acceptance criterion against the merged code, find what fails, and fix it."
 	}
-	return "The tester's comments, which are your instruction:\n" + r.Note
+	return "The earlier merged change did not satisfy the tester. Their comments, which are your instruction:\n" + r.Note
 }
 
 // bouncePrompt is the bounced builder's first prompt when its session goes
