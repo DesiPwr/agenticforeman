@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -176,6 +175,7 @@ func (m *merges) check(ctx context.Context, r store.Run, t store.Ticket) error {
 	if err != nil || !ok {
 		return err
 	}
+	m.keepMergeComments(ctx, r.ID, t.Key, pr.Number)
 	record, err := m.settleMove(ctx, r, t, func(ctx context.Context) error { return m.moveDone(ctx, t) })
 	if err != nil || !record {
 		return err
@@ -270,17 +270,8 @@ func (m *merges) finder(repo string) (mergeFinder, error) {
 // them, as a tracker's read-back of a ticket a tester moved on does, counts
 // as done.
 func (m *merges) moveDone(ctx context.Context, t store.Ticket) error {
-	if m.mover == nil {
-		open := m.b.cfg.Mover
-		if open == nil {
-			p := m.b.cfg.Pack
-			open = func() (ticketMover, error) { return openServerTracker(p, os.Getenv, m.b.cfg.Linear, m.b.st) }
-		}
-		tr, err := open()
-		if err != nil {
-			return fmt.Errorf("open the tracker: %w", err)
-		}
-		m.mover = tr
+	if err := m.openMover(); err != nil {
+		return err
 	}
 	statuses := m.b.cfg.Pack.Statuses
 	done := statuses.Done

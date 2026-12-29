@@ -196,7 +196,7 @@ func TestABounceOfUndatedCommentsSaysWhatItCanTell(t *testing.T) {
 	}{
 		{name: "history", history: []tracker.Activity{{Comment: said[0]}, {Moved: "Done"}, {Comment: said[1]}, {Moved: "QA Failed"}},
 			want: "The export drops a row."},
-		{name: "neither", want: untimed + "\n\nLooks good\n\nThe export drops a row."},
+		{name: "merged before afm kept them", want: untimed + "\n\nLooks good\n\nThe export drops a row."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

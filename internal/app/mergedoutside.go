@@ -133,6 +133,9 @@ func (m *merges) recordPRMerge(ctx context.Context, r store.Run, t store.Ticket,
 	}
 	pr := github.MergedPull{Number: p.Number, URL: p.URL, MergeCommit: p.MergeCommit, Head: t.Branch}
 	if t.State == scheduler.StateReview {
+		// Only as the merge is recorded: a ticket already done may hold what
+		// a tester has said since.
+		m.keepMergeComments(ctx, r.ID, t.Key, p.Number)
 		record, err := m.settleMove(ctx, r, t, func(ctx context.Context) error { return m.moveDoneIfNewest(ctx, t, pr, newest) })
 		if err != nil || !record {
 			return err

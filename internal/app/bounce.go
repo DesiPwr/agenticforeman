@@ -273,13 +273,16 @@ func (b *backend) bounceTo(ctx context.Context, d done, by string) (int64, strin
 }
 
 // untimed leads the comments of a ticket whose merge point afm cannot tell,
-// so its builder does not take them all for the tester's answer to it.
-const untimed = "(afm could not tell which of these comments were made after the merge, so some may be from before it.)"
+// as one merged before afm kept them, so its builder does not take the older
+// ones for the tester's answer to the merge.
+const untimed = "(afm kept no record of what this ticket said at the merge, so these are all its comments and some are older. " +
+	"Do not take one as the tester's unless it speaks of what the merged change got wrong.)"
 
 // sinceMerged are the comments on d's ticket made after its last merge. It
 // tells them by, in order: when GitHub merged its pull request, for a
-// tracker that dates its comments; the merge comment an older afm left; the
-// tracker's history. With none of them every comment is given, saying so.
+// tracker that dates its comments; the comments kept when afm recorded the
+// merge; the merge comment an older afm left; the tracker's history. With
+// none of them every comment is given, saying so.
 func (b *backend) sinceMerged(ctx context.Context, tr bounceTracker, d done, all []tracker.Comment) ([]bounceComment, error) {
 	if slices.ContainsFunc(all, func(c tracker.Comment) bool { return !c.At.IsZero() }) {
 		at, err := b.mergedAt(ctx, d)
@@ -290,6 +293,9 @@ func (b *backend) sinceMerged(ctx context.Context, tr bounceTracker, d done, all
 			// An undated comment is not known to be newer, so is left.
 			return keptComments(all, func(c tracker.Comment) bool { return c.At.After(at) }), nil
 		}
+	}
+	if after, ok, err := b.commentsSinceKept(ctx, d, all); err != nil || ok {
+		return after, err
 	}
 	for i := len(all) - 1; i >= 0; i-- {
 		if strings.HasPrefix(all[i].Body, mergedPrefix) {

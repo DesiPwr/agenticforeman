@@ -1575,6 +1575,7 @@ func (s *Scheduler) pollWaiting(ctx context.Context, l *loop) int {
 		w := l.waiting[m.Key]
 		delete(l.waiting, m.Key)
 		l.merged[m.Key] = true
+		s.keepMergeComments(ctx, m.Key, w.pr)
 		if err := s.lane(m.Key).Sandboxes.Merged(ctx, w.sb); err != nil {
 			s.log.Warn("retire worktree", "ticket", m.Key, "err", err)
 		}

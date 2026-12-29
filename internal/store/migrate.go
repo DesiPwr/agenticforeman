@@ -1138,6 +1138,17 @@ var migrations = []string{
 		closed_by  TEXT NOT NULL DEFAULT ''
 	);
 	CREATE UNIQUE INDEX criteria_edits_pending ON criteria_edits(ticket, change) WHERE closed_at = '';`,
+	// 83: what a ticket's comments were when afm recorded its merge, so a
+	// tester's later ones are told from them whatever the tracker dates. The
+	// run is the one that recorded the merge.
+	`CREATE TABLE merge_comments (
+		run_id     INTEGER NOT NULL REFERENCES runs(id),
+		ticket_key TEXT NOT NULL,
+		pr         INTEGER NOT NULL,
+		comments   TEXT NOT NULL,
+		created_at TEXT NOT NULL,
+		PRIMARY KEY (ticket_key, pr)
+	);`,
 }
 
 // migrate brings the schema up to date. Several afm processes may open one
