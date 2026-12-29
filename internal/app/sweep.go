@@ -168,6 +168,10 @@ func (m *merges) check(ctx context.Context, r store.Run, t store.Ticket) error {
 	if since.Before(r.StartedAt) {
 		since = r.StartedAt
 	}
+	since, err := countsFrom(ctx, m.b.st, t.Key, since)
+	if err != nil {
+		return err
+	}
 	pr, ok, err := m.merged(ctx, ticketRepo(r, t), t, since)
 	if err != nil || !ok {
 		return err

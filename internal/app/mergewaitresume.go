@@ -100,6 +100,9 @@ func (m *merges) waitedFor(ctx context.Context, repo, after string, since time.T
 	if err != nil {
 		return "", "", err
 	}
+	if since, err = countsFrom(ctx, m.b.st, after, since); err != nil {
+		return "", "", err
+	}
 	prs, err := f.FindMerged(ctx, "", after)
 	if err != nil {
 		return "", "", err //nolint:wrapcheck // github errors name the search

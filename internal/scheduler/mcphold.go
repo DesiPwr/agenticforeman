@@ -149,7 +149,7 @@ func (s *Scheduler) applyServerAnswers(ctx context.Context, l *loop) {
 			s.applyGateSkip(ctx, d)
 			continue
 		}
-		if noChangeDecision(d) {
+		if NoChangeDecision(d) {
 			s.applyNoChange(ctx, d)
 			continue
 		}

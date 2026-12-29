@@ -97,9 +97,9 @@ func (s *Scheduler) holdUnchanged(ctx context.Context, l *loop, r result) {
 	s.log.Warn("held: no code changed, so no pull request", "ticket", r.key, "kept", r.kept)
 }
 
-// noChangeDecision reports whether d is afm's item on a build that changed
+// NoChangeDecision reports whether d is afm's item on a build that changed
 // no file.
-func noChangeDecision(d store.PersonDecision) bool {
+func NoChangeDecision(d store.PersonDecision) bool {
 	first, _, _ := strings.Cut(d.Question, "\n")
 	return d.Asker == decision.AskerAfm && strings.HasSuffix(first, noChangeQuestion) && len(d.Tickets) == 1
 }
