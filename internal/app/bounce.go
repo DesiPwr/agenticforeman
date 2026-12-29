@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/DesiPwr/agenticforeman/internal/api"
 	"github.com/DesiPwr/agenticforeman/internal/scheduler"
@@ -18,8 +19,8 @@ import (
 // sends it back. Its body is a qaBounced.
 const EventQABounced = "qa_bounced"
 
-// mergedPrefix starts the comment afm leaves as it moves a ticket to done,
-// so the comments after the last one are those since then.
+// mergedPrefix starts the comment an older afm left as it moved a ticket to
+// done, so the comments after the last one are those since then.
 const mergedPrefix = "Merged: "
 
 // bounceTracker is what a QA bounce needs of the tracker: tickets'
@@ -205,7 +206,10 @@ func (b *backend) bounce(ctx context.Context, tr bounceTracker, d done, status s
 	if err != nil {
 		return fmt.Errorf("read its comments: %w", err)
 	}
-	said := sinceMerged(all)
+	said, err := b.sinceMerged(ctx, tr, d, all)
+	if err != nil {
+		return err
+	}
 	session, err := b.builderSession(ctx, d.run.ID, key)
 	if err != nil {
 		return err
@@ -268,26 +272,108 @@ func (b *backend) bounceTo(ctx context.Context, d done, by string) (int64, strin
 	return id, ""
 }
 
-// sinceMerged are the comments after afm's last merge comment, which it
-// leaves as it moves a ticket to done. With none, no comment is known to be
-// newer, so none is taken.
-func sinceMerged(all []tracker.Comment) []bounceComment {
-	start := -1
-	for i, c := range all {
-		if strings.HasPrefix(c.Body, mergedPrefix) {
-			start = i + 1
+// untimed leads the comments of a ticket whose merge point afm cannot tell,
+// as one merged before afm kept them, so its builder does not take the older
+// ones for the tester's answer to the merge.
+const untimed = "(afm kept no record of what this ticket said at the merge, so these are all its comments and some are older. " +
+	"Do not take one as the tester's unless it speaks of what the merged change got wrong.)"
+
+// sinceMerged are the comments on d's ticket made after its last merge. It
+// tells them by, in order: when GitHub merged its pull request, for a
+// tracker that dates its comments; the comments kept when afm recorded the
+// merge; the merge comment an older afm left; the tracker's history. With
+// none of them every comment is given, saying so.
+func (b *backend) sinceMerged(ctx context.Context, tr bounceTracker, d done, all []tracker.Comment) ([]bounceComment, error) {
+	if slices.ContainsFunc(all, func(c tracker.Comment) bool { return !c.At.IsZero() }) {
+		at, err := b.mergedAt(ctx, d)
+		if err != nil {
+			return nil, err
+		}
+		if !at.IsZero() {
+			// An undated comment is not known to be newer, so is left.
+			return keptComments(all, func(c tracker.Comment) bool { return c.At.After(at) }), nil
 		}
 	}
-	out := []bounceComment{}
-	if start < 0 {
-		return out
+	if after, ok, err := b.commentsSinceKept(ctx, d, all); err != nil || ok {
+		return after, err
 	}
-	for _, c := range all[start:] {
-		if body := strings.TrimSpace(c.Body); body != "" {
+	for i := len(all) - 1; i >= 0; i-- {
+		if strings.HasPrefix(all[i].Body, mergedPrefix) {
+			return keptComments(all[i+1:], nil), nil
+		}
+	}
+	after, ok, err := historyAfterMerge(ctx, tr, d.ticket.Key, b.cfg.Pack.Statuses.Done)
+	if err != nil || ok {
+		return after, err
+	}
+	out := keptComments(all, nil)
+	if len(out) > 0 {
+		out = append([]bounceComment{{Body: untimed}}, out...)
+	}
+	return out, nil
+}
+
+// keptComments are the comments of all that keep accepts, every one when it
+// is nil, leaving out blank ones.
+func keptComments(all []tracker.Comment, keep func(tracker.Comment) bool) []bounceComment {
+	out := []bounceComment{}
+	for _, c := range all {
+		if body := strings.TrimSpace(c.Body); body != "" && (keep == nil || keep(c)) {
 			out = append(out, bounceComment{Author: c.Author, Body: body})
 		}
 	}
 	return out
+}
+
+// mergedAt is when GitHub merged the done ticket's pull request, zero when
+// the ticket has none or GitHub lists no merge of it.
+func (b *backend) mergedAt(ctx context.Context, d done) (time.Time, error) {
+	if d.ticket.PR == 0 {
+		return time.Time{}, nil
+	}
+	m := &merges{b: b, finders: map[string]mergeFinder{}}
+	f, err := m.finder(ticketRepo(d.run, d.ticket))
+	if err != nil {
+		return time.Time{}, err
+	}
+	// By its branch, or by its key for one merged from another branch.
+	for _, q := range [][2]string{{d.ticket.Branch, ""}, {"", d.ticket.Key}} {
+		if q[0] == "" && q[1] == "" {
+			continue
+		}
+		prs, err := f.FindMerged(ctx, q[0], q[1])
+		if err != nil {
+			return time.Time{}, err //nolint:wrapcheck // github errors name the search
+		}
+		for _, pr := range prs {
+			if pr.Number == d.ticket.PR {
+				return pr.MergedAt, nil
+			}
+		}
+	}
+	return time.Time{}, nil
+}
+
+// historyAfterMerge are the comments since the ticket's last move to done in
+// the tracker's history, and false when tr keeps no history or it shows no
+// merge.
+func historyAfterMerge(ctx context.Context, tr bounceTracker, key, doneStatus string) ([]bounceComment, bool, error) {
+	hr, ok := tr.(tracker.HistoryReader)
+	if !ok {
+		return nil, false, nil
+	}
+	h, err := hr.History(ctx, key)
+	if errors.Is(err, tracker.ErrUnsupported) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("read its history: %w", err)
+	}
+	merged := lastMerge(h, doneStatus)
+	if merged < 0 {
+		return nil, false, nil
+	}
+	return commentsOf(h[merged+1:]), true, nil
 }
 
 // bouncedBy names who sent the ticket back: the comments' authors, or QA

@@ -103,14 +103,11 @@ func TestAGateSkipAnswerAllowsTheItemInLaterRounds(t *testing.T) {
 	}
 }
 
-// wantNoNotes checks nothing about how afm runs was said on the ticket:
-// only its pull request and its merge may be.
+// wantNoNotes checks nothing was said on the ticket.
 func wantNoNotes(t *testing.T, r *rig, key string) {
 	t.Helper()
 	for _, c := range r.tracker.commentsOn(key) {
-		if !strings.HasPrefix(c, "Pull request opened: ") && !strings.HasPrefix(c, "Merged: ") {
-			t.Errorf("comment on %s: %q, want none", key, c)
-		}
+		t.Errorf("comment on %s: %q, want none", key, c)
 	}
 }
 

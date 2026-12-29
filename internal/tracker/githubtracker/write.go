@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/DesiPwr/agenticforeman/internal/github"
 	"github.com/DesiPwr/agenticforeman/internal/tracker"
@@ -17,6 +18,8 @@ type comment struct {
 	Body     string `json:"body"`
 	IssueURL string `json:"issue_url"`
 	User     *login `json:"user"`
+	// CreatedAt is zero when GitHub gives none.
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // Comment adds a Markdown comment, then reads it back and fails unless it
@@ -60,7 +63,7 @@ func (t *Tracker) Comments(ctx context.Context, key string) ([]tracker.Comment, 
 	}
 	out := make([]tracker.Comment, 0, len(cs))
 	for _, c := range cs {
-		tc := tracker.Comment{Body: c.Body}
+		tc := tracker.Comment{Body: c.Body, At: c.CreatedAt}
 		if c.User != nil {
 			tc.Author = c.User.Login
 		}

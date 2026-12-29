@@ -6,8 +6,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/DesiPwr/agenticforeman/internal/api"
+	"github.com/DesiPwr/agenticforeman/internal/github"
 	"github.com/DesiPwr/agenticforeman/internal/linear/lineartest"
 	"github.com/DesiPwr/agenticforeman/internal/scheduler"
 	"github.com/DesiPwr/agenticforeman/internal/store"
@@ -141,6 +143,77 @@ func TestSweepBouncesATicketWithNoComments(t *testing.T) {
 	}
 	if !hasStep(steps, "Sent back by QA", "no comments") {
 		t.Errorf("timeline = %+v, want the bounce saying there were no comments", steps)
+	}
+}
+
+// afm writes no comment when a pull request merges, so the tester's
+// comments are those made after GitHub says the ticket's own pull request
+// merged.
+func TestABounceTakesTheCommentsMadeAfterTheMerge(t *testing.T) {
+	t.Parallel()
+	merged := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	f, _, _ := bounceFixture(t, []tracker.Comment{
+		{Author: "naresh", Body: "Looks good", At: merged.Add(-time.Hour)},
+		{Author: "Tess", Body: "The login button does nothing on Safari.", At: merged.Add(time.Minute)},
+	})
+	gh := &fakeMerges{found: map[string][]github.MergedPull{"head afm/dev-40": {
+		{Number: 50, MergedAt: merged}, {Number: 12, MergedAt: merged.Add(-48 * time.Hour)},
+	}}}
+	f.b.cfg.Merges = func(string) (mergeFinder, error) { return gh, nil }
+	ctx := context.Background()
+
+	f.b.sweep(ctx)
+
+	rs, err := f.st.ListResumes(ctx, "DEV-40")
+	if err != nil || len(rs) != 1 {
+		t.Fatalf("resumes = %+v, %v; want one", rs, err)
+	}
+	if rs[0].Note != "Tess: The login button does nothing on Safari." {
+		t.Errorf("note = %q, want only the comment made after the merge", rs[0].Note)
+	}
+}
+
+// historyBounces is a tracker that keeps history and dates no comment.
+type historyBounces struct {
+	*fakeBounces
+	history []tracker.Activity
+}
+
+func (h historyBounces) History(context.Context, string) ([]tracker.Activity, error) {
+	return h.history, nil
+}
+
+// With undated comments, the tracker's history says which came after the
+// ticket was moved to done; with no history either, every comment is given,
+// saying some may be from before the merge.
+func TestABounceOfUndatedCommentsSaysWhatItCanTell(t *testing.T) {
+	t.Parallel()
+	said := []tracker.Comment{{Body: "Looks good"}, {Body: "The export drops a row."}}
+	tests := []struct {
+		name    string
+		history []tracker.Activity
+		want    string
+	}{
+		{name: "history", history: []tracker.Activity{{Comment: said[0]}, {Moved: "Done"}, {Comment: said[1]}, {Moved: "QA Failed"}},
+			want: "The export drops a row."},
+		{name: "merged before afm kept them", want: untimed + "\n\nLooks good\n\nThe export drops a row."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f, _, tr := bounceFixture(t, said)
+			if tt.history != nil {
+				f.b.cfg.Bounces = func() (bounceTracker, error) { return historyBounces{tr, tt.history}, nil }
+			}
+			ctx := context.Background()
+
+			f.b.sweep(ctx)
+
+			rs, err := f.st.ListResumes(ctx, "DEV-40")
+			if err != nil || len(rs) != 1 || rs[0].Note != tt.want {
+				t.Errorf("resumes = %+v, %v; want the note %q", rs, err, tt.want)
+			}
+		})
 	}
 }
 

@@ -43,10 +43,17 @@ func (m mergedBlockers) MergedBlocker(ctx context.Context, repo, blocker string)
 	if err != nil {
 		return scheduler.BlockerPR{}, false, fmt.Errorf("look for %s's pull request in %s: %w", blocker, in, err)
 	}
+	back, err := sentBackAt(ctx, m.st, blocker)
+	if err != nil {
+		return scheduler.BlockerPR{}, false, err
+	}
 	base := m.baseOf(in)
 	for _, pr := range prs {
 		// A closed pull request never merged has no merge commit.
 		if pr.MergeCommit == "" || !names(pr.Head, blocker) || (base != "" && pr.Base != base) {
+			continue
+		}
+		if !back.IsZero() && !pr.MergedAt.After(back) {
 			continue
 		}
 		return scheduler.BlockerPR{Key: blocker, Repo: in, PR: pr.Number, State: string(github.Merged), MergeCommit: pr.MergeCommit, URL: pr.URL}, true, nil

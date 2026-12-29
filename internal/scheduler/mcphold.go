@@ -149,6 +149,10 @@ func (s *Scheduler) applyServerAnswers(ctx context.Context, l *loop) {
 			s.applyGateSkip(ctx, d)
 			continue
 		}
+		if NoChangeDecision(d) {
+			s.applyNoChange(ctx, d)
+			continue
+		}
 		if d.Asker == decision.AskerAfm && strings.HasPrefix(d.Question, MissingServerQuestion) {
 			s.markApplied(ctx, d)
 		}

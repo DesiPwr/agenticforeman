@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -11,10 +12,12 @@ import (
 const AnswerPrefix = "Answer:"
 
 // Comment is one comment on a ticket. Author is who wrote it, empty when the
-// tracker does not say.
+// tracker does not say. At is when it was written, zero when the tracker
+// does not say: a zero time is neither before nor after anything.
 type Comment struct {
 	Author string
 	Body   string
+	At     time.Time
 }
 
 // CommentLister reads a ticket's comments, oldest first. It is apart from

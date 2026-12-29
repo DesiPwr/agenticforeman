@@ -94,7 +94,7 @@ func blockerMergedText(pr BlockerPR) string {
 }
 
 // moveBlockerDone moves a blocker found merged to the tracker's done
-// status with a "Merged:" comment, as afm does for its own tickets. A
+// status, as afm does for its own tickets. A
 // workflow with no move straight there, as Jira's from To Do, goes through
 // the in-progress status. A move the tracker refuses is logged: the
 // ticket waiting on it starts all the same.
@@ -111,9 +111,5 @@ func (s *Scheduler) moveBlockerDone(ctx context.Context, pr BlockerPR) {
 	}
 	if err != nil {
 		s.log.Warn("move a blocker merged on GitHub to done", "blocker", pr.Key, "status", done, "err", err)
-		return
-	}
-	if err := s.d.Tracker.Comment(ctx, pr.Key, "Merged: "+pr.URL); err != nil {
-		s.log.Warn("comment on a blocker merged on GitHub", "blocker", pr.Key, "err", err)
 	}
 }

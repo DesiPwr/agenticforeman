@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -45,12 +44,10 @@ type mergeFinder interface {
 	FindMerged(ctx context.Context, head, text string) ([]github.MergedPull, error)
 }
 
-// ticketMover moves a ticket to a status and comments on it. Every tracker
-// is one.
+// ticketMover reads a ticket and moves it to a status. Every tracker is one.
 type ticketMover interface {
 	ticketGetter
 	MoveTo(ctx context.Context, key, target string) error
-	Comment(ctx context.Context, key, body string) error
 }
 
 // startSweep sweeps now and then every interval until the returned stop is
@@ -170,11 +167,16 @@ func (m *merges) check(ctx context.Context, r store.Run, t store.Ticket) error {
 	if since.Before(r.StartedAt) {
 		since = r.StartedAt
 	}
+	since, err := countsFrom(ctx, m.b.st, t.Key, since)
+	if err != nil {
+		return err
+	}
 	pr, ok, err := m.merged(ctx, ticketRepo(r, t), t, since)
 	if err != nil || !ok {
 		return err
 	}
-	record, err := m.settleMove(ctx, r, t, func(ctx context.Context) error { return m.moveDone(ctx, t, pr) })
+	m.keepMergeComments(ctx, r.ID, t.Key, pr.Number)
+	record, err := m.settleMove(ctx, r, t, func(ctx context.Context) error { return m.moveDone(ctx, t) })
 	if err != nil || !record {
 		return err
 	}
@@ -262,23 +264,14 @@ func (m *merges) finder(repo string) (mergeFinder, error) {
 	return f, nil
 }
 
-// moveDone moves the ticket to the tracker's done status with a comment
-// naming the merge, as for a merge afm saw, unless its status is past
-// afm's own: a tester has moved it on, and the tracker is left as it is.
-// A move that fails but leaves it past them, as a tracker's
-// read-back of a ticket a tester moved on does, counts as done.
-func (m *merges) moveDone(ctx context.Context, t store.Ticket, pr github.MergedPull) error {
-	if m.mover == nil {
-		open := m.b.cfg.Mover
-		if open == nil {
-			p := m.b.cfg.Pack
-			open = func() (ticketMover, error) { return openServerTracker(p, os.Getenv, m.b.cfg.Linear, m.b.st) }
-		}
-		tr, err := open()
-		if err != nil {
-			return fmt.Errorf("open the tracker: %w", err)
-		}
-		m.mover = tr
+// moveDone moves the ticket to the tracker's done status, as for a merge
+// afm saw, unless its status is past afm's own: a tester has moved it on,
+// and the tracker is left as it is. A move that fails but leaves it past
+// them, as a tracker's read-back of a ticket a tester moved on does, counts
+// as done.
+func (m *merges) moveDone(ctx context.Context, t store.Ticket) error {
+	if err := m.openMover(); err != nil {
+		return err
 	}
 	statuses := m.b.cfg.Pack.Statuses
 	done := statuses.Done
@@ -296,9 +289,6 @@ func (m *merges) moveDone(ctx context.Context, t store.Ticket, pr github.MergedP
 			return nil
 		}
 		return fmt.Errorf("move it to %s: %w", done, err)
-	}
-	if err := m.mover.Comment(ctx, t.Key, mergedPrefix+pr.URL); err != nil {
-		return fmt.Errorf("comment on the merge: %w", err)
 	}
 	return nil
 }

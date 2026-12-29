@@ -9,8 +9,8 @@ import (
 
 // NoChange is Publish refusing a branch that differs from its base by no
 // file: a pull request of it could never pass a check that needs a diff. It
-// carries what the builder recorded, for the ticket, which is finished as a
-// merged one is.
+// carries what the builder recorded, for the person who decides what happens
+// to the ticket: nothing was delivered.
 type NoChange struct {
 	Branch  string
 	Summary string   // the builder's report
@@ -21,24 +21,20 @@ func (n *NoChange) Error() string {
 	return fmt.Sprintf("branch %s changes no file, so there is no pull request to open", n.Branch)
 }
 
-// maxRecord keeps the record within what a tracker takes in one comment.
-const maxRecord = 60000
+// maxReport keeps the report short enough to read and to file in a tracker.
+const maxReport = 60000
 
-// RecordNoChange posts on the ticket what its builder recorded, saying no
-// code changed.
-func (p *Publisher) RecordNoChange(ctx context.Context, key string, n *NoChange) error {
+// Report is what the builder recorded, for the person who decides what
+// happens to the ticket.
+func (n *NoChange) Report() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "No code changed: this ticket's branch changes no file against %s, so afm opened no pull request.\n", p.cfg.Base)
 	if summary := strings.TrimSpace(n.Summary); summary != "" {
-		fmt.Fprintf(&b, "\n## What the builder reported\n\n%s\n", summary)
+		fmt.Fprintf(&b, "## What the builder reported\n\n%s\n", summary)
 	}
 	if len(n.Commits) > 0 {
 		fmt.Fprintf(&b, "\n## Commit messages\n\n%s\n", strings.Join(n.Commits, "\n\n---\n\n"))
 	}
-	if err := p.tracker.Comment(ctx, key, truncate(b.String(), maxRecord)); err != nil {
-		return fmt.Errorf("record %s, which changed no code: %w", key, err)
-	}
-	return nil
+	return truncate(b.String(), maxReport)
 }
 
 // truncate cuts s to at most n bytes on a rune boundary, saying it did.

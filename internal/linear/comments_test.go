@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/DesiPwr/agenticforeman/internal/tracker"
 )
@@ -22,7 +23,8 @@ func TestComments(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Comments: %v", err)
 	}
-	want := []tracker.Comment{{Body: "Q filed"}, {Author: "Naresh", Body: "Answer: 2"}}
+	nine := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
+	want := []tracker.Comment{{Body: "Q filed", At: nine}, {Author: "Naresh", Body: "Answer: 2", At: nine.Add(time.Hour)}}
 	if !slices.Equal(got, want) {
 		t.Errorf("Comments = %+v, want %+v", got, want)
 	}

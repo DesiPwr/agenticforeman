@@ -58,6 +58,7 @@ type fakeComment struct {
 	issue int
 	body  string
 	user  string
+	at    string
 }
 
 func newFake() *fakeGitHub {
@@ -372,7 +373,11 @@ func (f *fakeGitHub) serveMilestones(method string, q url.Values, body map[strin
 }
 
 func (f *fakeGitHub) renderComment(c fakeComment) map[string]any {
-	return map[string]any{"id": c.id, "body": c.body, "issue_url": f.apiURL(c.issue), "user": map[string]string{"login": c.user}}
+	out := map[string]any{"id": c.id, "body": c.body, "issue_url": f.apiURL(c.issue), "user": map[string]string{"login": c.user}}
+	if c.at != "" {
+		out["created_at"] = c.at
+	}
+	return out
 }
 
 func (f *fakeGitHub) serveComment(method, id string, dropped bool) (any, error) {

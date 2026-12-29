@@ -3,7 +3,6 @@ package scheduler
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -76,22 +75,11 @@ func TestTicketWaitingOnABlockerMergedOnGitHubStarts(t *testing.T) {
 			if got := r.tracker.stateOf("XY-9"); got != c.want {
 				t.Errorf("XY-9 is %q in the tracker, want %q", got, c.want)
 			}
-			checkMergedComment(t, r.tracker.comments["XY-9"], pr, c.want == "Done")
+			if got := r.tracker.commentsOn("XY-9"); len(got) != 0 {
+				t.Errorf("XY-9's comments = %q, want none for a merge", got)
+			}
 			checkBlockerMergedEvent(t, r, "DEV-4", "XY-9")
 		})
-	}
-}
-
-// checkMergedComment checks the blocker has one Merged: comment naming pr,
-// with no commit hash, when moved, and none when not.
-func checkMergedComment(t *testing.T, comments []string, pr BlockerPR, moved bool) {
-	t.Helper()
-	var want []string
-	if moved {
-		want = []string{"Merged: " + pr.URL}
-	}
-	if !slices.Equal(comments, want) {
-		t.Errorf("%s's comments = %q, want %q", pr.Key, comments, want)
 	}
 }
 

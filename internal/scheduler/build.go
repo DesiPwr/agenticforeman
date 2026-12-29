@@ -47,9 +47,11 @@ type result struct {
 	// tickets; blocked is its job, to stall if none of them is unmerged.
 	needs   []string
 	blocked *job
-	// noChange is set when the branch changed no file: the ticket's record
-	// is posted and it is done, with no pull request.
-	noChange bool
+	// noChange is set when the branch changed no file: nothing is
+	// delivered, and a person decides what happens to the ticket. kept is
+	// where its work was left.
+	noChange *ship.NoChange
+	kept     string
 	// held is why an operator's hold stopped the build, its ticket held.
 	held string
 	// refusedOn is the worker that refused the ticket before building it,
@@ -161,12 +163,9 @@ func (j *job) result(ctx context.Context, pr github.PR, err error) result {
 	var rw *requestWaitError
 	var none *ship.NoChange
 	if errors.As(err, &none) {
-		// A record that cannot be posted stalls the ticket: finishing it
-		// would lose what its builder recorded.
-		if err = j.lane().Shipper.RecordNoChange(ctx, j.t.Key, none); err == nil {
-			j.s.healthPassed(ctx, cmp.Or(j.machine, Conductor), j.t.Key)
-			return result{key: j.t.Key, t: j.t, sb: j.sb, session: j.session, attempt: j.attempts(), noChange: true}
-		}
+		j.s.healthPassed(ctx, cmp.Or(j.machine, Conductor), j.t.Key)
+		_, kept := j.keep(context.WithoutCancel(ctx))
+		return result{key: j.t.Key, t: j.t, sb: j.sb, session: j.session, attempt: j.attempts(), noChange: none, kept: kept}
 	}
 	switch {
 	case err == nil:

@@ -7,97 +7,74 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/DesiPwr/agenticforeman/internal/checkoutput"
+	"github.com/DesiPwr/agenticforeman/internal/decision"
 	"github.com/DesiPwr/agenticforeman/internal/github"
 	"github.com/DesiPwr/agenticforeman/internal/ship"
 	"github.com/DesiPwr/agenticforeman/internal/store"
 )
 
-// noChangeShipper records and finishes tickets as the fake shipper does,
-// keeping what it was told.
-type noChangeShipper struct {
-	*fakeShipper
-	recordErr error
-
-	mu       sync.Mutex
-	recorded []string
-	finished []ship.Unmoved
-}
-
-func (s *noChangeShipper) RecordNoChange(_ context.Context, key string, n *ship.NoChange) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.recorded = append(s.recorded, key+": "+strings.Join(n.Commits, ","))
-	return s.recordErr
-}
-
-func (s *noChangeShipper) FinishMerge(_ context.Context, u ship.Unmoved) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.finished = append(s.finished, u)
-	return nil
-}
-
-// check checks what was first recorded and every ticket finished.
-func (s *noChangeShipper) check(t *testing.T, recorded string, finished []ship.Unmoved) {
-	t.Helper()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(s.recorded) == 0 || s.recorded[0] != recorded {
-		t.Errorf("recorded = %v, want %q", s.recorded, recorded)
-	}
-	if fmt.Sprint(s.finished) != fmt.Sprint(finished) {
-		t.Errorf("finished = %+v, want %+v", s.finished, finished)
-	}
-}
-
-// A worker's ticket that changed no file is recorded and finished too; one
-// whose record cannot be posted stalls rather than lose it.
+// A worker's ticket that changed no file is held on the operator's decision
+// too, with nothing said on the ticket.
 func TestAWorkerTicketWithNoFileChanged(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name      string
-		recordErr error
-		state     string
-		finishes  bool
-	}{
-		{name: "recorded", state: StateDone, finishes: true},
-		{name: "record fails", recordErr: errors.New("tracker down"), state: StateStalled},
+	r, w := workerRig(t, 2, map[string]int{"ann-mbp": 1})
+	w.buildErr = fmt.Errorf("worker: %w", &ship.NoChange{Branch: "afm/dev-2", Summary: "nothing to do", Commits: []string{"chore: ran it"}})
+	s := r.scheduler(t, 1)
+	s.d.Decisions = r.store
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := runAsync(ctx, s)
+	key := workerStarted(t, w)
+	close(w.release)
+	close(r.builder.release)
+	d := waitForNoChangeHold(t, r, key)
+	for _, want := range []string{"nothing to do", "chore: ran it"} {
+		if !strings.Contains(d.Question, want) {
+			t.Errorf("question = %q, want it to hold %q", d.Question, want)
+		}
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			r, w := workerRig(t, 2, map[string]int{"ann-mbp": 1})
-			w.buildErr = fmt.Errorf("worker: %w", &ship.NoChange{Branch: "afm/dev-2", Commits: []string{"chore: ran it"}})
-			s := r.scheduler(t, 1)
-			sh := &noChangeShipper{fakeShipper: r.shipper, recordErr: tt.recordErr}
-			s.d.Shipper = sh
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			done := runAsync(ctx, s)
-			key := workerStarted(t, w)
-			close(w.release)
-			close(r.builder.release)
-			waitForState(t, r, key, tt.state)
-			if tt.state == StateDone {
-				if err := finish(t, done); err != nil {
-					t.Fatalf("Run: %v", err)
-				}
-			}
-			var finished []ship.Unmoved
-			if tt.finishes {
-				// Whichever ticket the worker was given.
-				finished = []ship.Unmoved{{Merged: ship.Merged{Key: key}, NoChange: true}}
-			}
-			sh.check(t, key+": chore: ran it", finished)
-			if tk := r.ticket(t, key); tk.PR != 0 {
-				t.Errorf("%s has pull request %d, want none", key, tk.PR)
-			}
-		})
+	checkNotDelivered(t, r, key)
+	cancel()
+	<-done
+}
+
+// waitForNoChangeHold waits for key to be held on the one decision afm
+// files about its empty build, and returns it.
+func waitForNoChangeHold(t *testing.T, r *rig, key string) store.PersonDecision {
+	t.Helper()
+	var all []store.PersonDecision
+	waitFor(t, key+" held on its empty build", func() bool {
+		var err error
+		if all, err = r.store.TicketPersonDecisions(context.Background(), key); err != nil {
+			t.Fatal(err)
+		}
+		return len(all) > 0 && r.ticket(t, key).State == StateHeld
+	})
+	if len(all) != 1 {
+		t.Fatalf("decisions = %+v, want one", all)
+	}
+	d := all[0]
+	if d.Asker != decision.AskerAfm || d.Kind != store.PersonDecisionOperator || !slices.Equal(d.Hold, []string{key}) {
+		t.Errorf("decision = %+v, want afm's operator item holding %s", d, key)
+	}
+	return d
+}
+
+// checkNotDelivered checks key has no pull request, nothing said on it, and
+// was moved neither to review nor to done.
+func checkNotDelivered(t *testing.T, r *rig, key string) {
+	t.Helper()
+	wantNoNotes(t, r, key)
+	if st := r.tracker.stateOf(key); st == "In Review" || st == "Done" {
+		t.Errorf("tracker state = %s, want the ticket not delivered", st)
+	}
+	if tk := r.ticket(t, key); tk.PR != 0 {
+		t.Errorf("%s has pull request %d, want none", key, tk.PR)
 	}
 }
 
@@ -137,7 +114,7 @@ func startNoChangeRun(ctx context.Context, t *testing.T, build func(dir string) 
 func (n *noChangeRun) run(ctx context.Context) { n.done = runAsync(ctx, n.s) }
 
 // A builder that leaves its work uncommitted has not changed nothing: the
-// ticket is not finished, and its worktree keeps the work.
+// ticket stalls, and its worktree keeps the work.
 func TestUncommittedWorkIsNotFinishedAsNoChange(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*waitLimit)
@@ -151,12 +128,7 @@ func TestUncommittedWorkIsNotFinishedAsNoChange(t *testing.T) {
 	if tk := n.r.ticket(t, "DEV-1"); tk.State == StateDone {
 		t.Errorf("DEV-1 = %s, want it left for a person", tk.State)
 	}
-	if st := n.r.tracker.stateOf("DEV-1"); st == "Done" {
-		t.Error("the tracker has DEV-1 Done with its work uncommitted")
-	}
-	if c := strings.Join(n.r.tracker.commentsOn("DEV-1"), "\n"); strings.Contains(c, "No code changed") {
-		t.Errorf("comments = %q, want none saying no code changed", c)
-	}
+	checkNotDelivered(t, n.r, "DEV-1")
 	if _, err := os.Stat(filepath.Join(worktreeOf(n.repo, "DEV-1"), "fix.txt")); err != nil {
 		t.Errorf("the uncommitted file is gone: %v", err)
 	}
@@ -187,7 +159,9 @@ func TestCheckOutputDoesNotKeepATicketFromBeingUnchanged(t *testing.T) {
 		return err
 	})
 	n.run(ctx)
-	n.ended(t, 0)
+	waitForNoChangeHold(t, n.r, "DEV-1")
+	cancel()
+	<-n.done
 }
 
 // prepareNoChangeRun is startNoChangeRun before the run starts.
@@ -201,6 +175,7 @@ func prepareNoChangeRun(t *testing.T, build func(dir string) error) *noChangeRun
 		}
 	}
 	s := oneRepoScheduler(t, r, repo)
+	s.d.Decisions = r.store
 	pub, err := ship.New(r.tracker, repo.gh, github.Push, ship.Config{Base: "main", Remote: "origin",
 		ReviewState: "In Review", DoneState: "Done", Unchanged: ship.GitUnchanged("origin/main")})
 	if err != nil {
@@ -210,28 +185,9 @@ func prepareNoChangeRun(t *testing.T, build func(dir string) error) *noChangeRun
 	return &noChangeRun{r: r, repo: repo, s: s}
 }
 
-// ended waits for the run to end with DEV-1 done, with pull request pr, and
-// returns its comments.
-func (n *noChangeRun) ended(t *testing.T, pr int) string {
-	t.Helper()
-	if err := finish(t, n.done); err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	if got := n.repo.gh.count(); got != pr {
-		t.Fatalf("pull requests opened = %d, want %d", got, pr)
-	}
-	if tk := n.r.ticket(t, "DEV-1"); tk.State != StateDone || tk.PR != pr {
-		t.Errorf("DEV-1 = %s with pull request %d, want done with %d", tk.State, tk.PR, pr)
-	}
-	if st := n.r.tracker.stateOf("DEV-1"); st != "Done" {
-		t.Errorf("tracker state = %s, want Done", st)
-	}
-	return strings.Join(n.r.tracker.commentsOn("DEV-1"), "\n---\n")
-}
-
 const opsRecord = "chore(ops): ran the repair (DEV-1)\n\nrepaired 3 rows on staging"
 
-func TestABranchWithNoFileChangedOpensNoPullRequestAndFinishesTheTicket(t *testing.T) {
+func TestABranchWithNoFileChangedIsHeldOnOneDecisionNotDelivered(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name  string
@@ -252,16 +208,80 @@ func TestABranchWithNoFileChangedOpensNoPullRequestAndFinishesTheTicket(t *testi
 			t.Parallel()
 			ctx, cancel := context.WithTimeout(context.Background(), 3*waitLimit)
 			defer cancel()
-			comments := startNoChangeRun(ctx, t, tt.build).ended(t, 0)
-			for _, want := range []string{"No code changed", "repaired 3 rows on staging", "did it"} {
-				if !strings.Contains(comments, want) {
-					t.Errorf("comments = %q, want them to hold %q", comments, want)
+			n := startNoChangeRun(ctx, t, tt.build)
+			d := waitForNoChangeHold(t, n.r, "DEV-1")
+			for _, want := range []string{"repaired 3 rows on staging", "did it"} {
+				if !strings.Contains(d.Question, want) {
+					t.Errorf("question = %q, want the builder's report: %q", d.Question, want)
 				}
 			}
-			if strings.Contains(comments, "Pull request opened") || strings.Contains(comments, "Merged:") {
-				t.Errorf("comments = %q, want no pull request named", comments)
+			checkNotDelivered(t, n.r, "DEV-1")
+			if got := n.repo.gh.count(); got != 0 {
+				t.Errorf("pull requests opened = %d, want none", got)
 			}
+			cancel()
+			<-n.done
 		})
+	}
+}
+
+// Answering the empty build's decision either builds the ticket again with
+// the note, or keeps it held.
+func TestAnEmptyBuildsDecisionAnswered(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, choice, state string
+	}{
+		{name: "build again", choice: "1", state: StateReview},
+		{name: "keep held", choice: "2", state: StateHeld},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(context.Background(), 3*waitLimit)
+			defer cancel()
+			n := prepareNoChangeRun(t, func(dir string) error {
+				return builderGit(dir, "commit", "-q", "--allow-empty", "-m", opsRecord)
+			})
+			n.r.builder.onResume = func(key string) {
+				if err := commitIn(worktreeOf(n.repo, key), "app.txt", "v1\n", "fix(app): do it (DEV-1)"); err != nil {
+					t.Errorf("build %s again: %v", key, err)
+				}
+			}
+			n.run(ctx)
+			d := waitForNoChangeHold(t, n.r, "DEV-1")
+			if _, err := decision.Answer(ctx, n.r.store, d.ID, tt.choice, "look at app.txt", "Naresh", decision.ViaAfm); err != nil {
+				t.Fatal(err)
+			}
+			waitForApplied(t, n.r, d.ID)
+			waitForState(t, n.r, "DEV-1", tt.state)
+			wantNoNotes(t, n.r, "DEV-1")
+			if tt.state == StateReview {
+				checkResumedWith(t, n.r, "look at app.txt")
+			}
+			cancel()
+			<-n.done
+		})
+	}
+}
+
+// waitForApplied waits for decision id's answer to be carried out.
+func waitForApplied(t *testing.T, r *rig, id int64) {
+	t.Helper()
+	waitFor(t, "the decision applied", func() bool {
+		got, err := r.store.PersonDecisionByID(context.Background(), id)
+		return err == nil && !got.AppliedAt.IsZero()
+	})
+}
+
+// checkResumedWith checks one builder was resumed, told note.
+func checkResumedWith(t *testing.T, r *rig, note string) {
+	t.Helper()
+	r.builder.mu.Lock()
+	resumes := slices.Clone(r.builder.resumes)
+	r.builder.mu.Unlock()
+	if len(resumes) != 1 || !strings.Contains(resumes[0].Brief+resumes[0].Prompt, note) {
+		t.Errorf("resumes = %+v, want one with the note %q", resumes, note)
 	}
 }
 
@@ -277,7 +297,11 @@ func TestABranchWithAFileChangedPublishesAsBefore(t *testing.T) {
 		t.Errorf("tracker state = %s, want In Review", st)
 	}
 	n.repo.gh.merge(t, "DEV-1")
-	if comments := n.ended(t, 1); strings.Contains(comments, "No code changed") {
-		t.Errorf("comments = %q, want none saying no code changed", comments)
+	if err := finish(t, n.done); err != nil {
+		t.Fatalf("Run: %v", err)
 	}
+	if st := n.r.tracker.stateOf("DEV-1"); st != "Done" {
+		t.Errorf("tracker state = %s, want Done", st)
+	}
+	wantNoNotes(t, n.r, "DEV-1")
 }

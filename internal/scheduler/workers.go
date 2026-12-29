@@ -240,10 +240,8 @@ func (s *Scheduler) buildOnWorker(ctx context.Context, machine string, t tracker
 	}
 	var none *ship.NoChange
 	if errors.As(err, &none) {
-		sb = sandbox.Sandbox{Key: t.Key, Branch: none.Branch}
-		if err = s.lane(t.Key).Shipper.RecordNoChange(ctx, t.Key, none); err == nil {
-			return result{key: t.Key, t: t, sb: sb, attempt: 1, noChange: true}
-		}
+		return result{key: t.Key, t: t, sb: sandbox.Sandbox{Key: t.Key, Branch: none.Branch}, attempt: 1,
+			noChange: none, kept: fmt.Sprintf("branch %s, built on %s", none.Branch, machine)}
 	}
 	if err != nil {
 		s.log.Warn("the build on a worker failed", "ticket", t.Key, "machine", machine, "err", err)
