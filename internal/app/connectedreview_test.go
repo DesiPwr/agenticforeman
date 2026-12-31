@@ -8,7 +8,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/DesiPwr/agenticforeman/internal/link"
 	agentrt "github.com/DesiPwr/agenticforeman/internal/runtime"
 	"github.com/DesiPwr/agenticforeman/internal/workerproto"
 )
@@ -54,22 +53,13 @@ func TestAConnectedWorkerReviewRunsTheGateOnTheBranchAsPushed(t *testing.T) {
 	pushed := gitOutput(t, seed, "rev-parse", "HEAD")
 
 	rt := &startCounter{}
-	w := &workerBuilder{repos: []link.Repo{{Name: "o/api", Remote: bare}}, warm: filepath.Join(dir, "warm"),
-		trees: filepath.Join(dir, "trees"), rt: rt, log: discard()}
-	g := workerproto.WorkGrant{Lease: "L1", Task: workerproto.TaskReview, Ticket: workerproto.Ticket{Key: "DEV-484", Title: "Review"},
+	w := stubbedBuilder(t, "o/api", bare, rt)
+	g := workerproto.WorkGrant{Lease: "L1", Run: 1, Task: workerproto.TaskReview, Ticket: workerproto.Ticket{Key: "DEV-484", Title: "Review"},
 		Plan:   workerproto.PlanPart{Repo: "o/api", Base: "main", Branch: "afm/dev-484"},
 		Checks: []workerproto.CheckSpec{{Name: "make test", Command: "exit 3"}}, Gate: workerproto.GateSpec{Here: true, MaxRounds: 2}}
-	tree, remove, err := w.prepare(ctx, g)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(remove)
-	out, err := w.review(ctx, tree, g, func(context.Context, string, string) {})
-	if err != nil {
-		t.Fatalf("review: %v", err)
-	}
-	if out.Passed || !strings.Contains(out.Why, "make test") {
-		t.Errorf("review = %+v; want not passed, naming the failing check", out)
+	out := w.run(ctx, g)
+	if out.Outcome != workerproto.OutcomeStalled || !strings.Contains(out.Why, "make test") {
+		t.Errorf("review = %+v; want stalled, naming the failing check", out)
 	}
 	if out.Head != pushed {
 		t.Errorf("reviewed head %q; want the branch as pushed, %q", out.Head, pushed)

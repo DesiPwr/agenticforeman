@@ -30,6 +30,7 @@ type agents struct {
 	// its hub answers stack_test on this machine from it.
 	stackFile string
 	hooks     Hooks
+	args      AgentArgs
 }
 
 // Hooks give a worker's agents afm's hooks and the operator's MCP servers,
@@ -59,6 +60,9 @@ func (a *agents) Resume(ctx context.Context, req runtime.Request) (runtime.Resul
 }
 
 func (a *agents) turn(ctx context.Context, req runtime.Request, run func(context.Context, runtime.Request) (runtime.Result, error)) (runtime.Result, error) {
+	if req.Agent.Role == hub.RoleBuilder {
+		req.Args = append(slices.Clone(a.args.Builder), req.Args...)
+	}
 	if req.Agent.Name != "" {
 		dir, err := os.MkdirTemp("", "afm-worker-agent-")
 		if err != nil {

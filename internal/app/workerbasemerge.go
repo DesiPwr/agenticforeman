@@ -70,7 +70,8 @@ func checkResolved(ctx context.Context, dir string, g workerproto.WorkGrant, con
 		return fmt.Errorf("afm merged origin/%s into %s, and the builder left conflicts unresolved in %s",
 			g.Plan.Base, g.Plan.Branch, strings.Join(left, ", "))
 	}
-	if !hasRef(ctx, dir, "MERGE_HEAD") {
+	// A builder that committed the merge itself left it done too.
+	if !hasRef(ctx, dir, "MERGE_HEAD") && gitOut(ctx, dir, "merge-base", "--is-ancestor", "origin/"+g.Plan.Base, "HEAD") != nil {
 		return fmt.Errorf("afm merged origin/%s into %s, conflicting in %s, and the builder undid the merge",
 			g.Plan.Base, g.Plan.Branch, strings.Join(conflicts, ", "))
 	}

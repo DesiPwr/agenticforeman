@@ -16,6 +16,7 @@ import (
 type resolver struct {
 	file    string
 	resolve bool
+	commit  bool
 	prompt  *string
 }
 
@@ -25,12 +26,18 @@ func (r resolver) Resume(ctx context.Context, req agentrt.Request) (agentrt.Resu
 	return r.Start(ctx, req)
 }
 
-func (r resolver) Start(_ context.Context, req agentrt.Request) (agentrt.Result, error) {
+func (r resolver) Start(ctx context.Context, req agentrt.Request) (agentrt.Result, error) {
 	*r.prompt = req.Prompt
 	if !r.resolve {
-		return agentrt.Result{}, nil
+		return doneReport, nil
 	}
-	return agentrt.Result{}, os.WriteFile(filepath.Join(req.Dir, r.file), []byte("resolved\n"), 0o600) //nolint:wrapcheck // a test double
+	if err := os.WriteFile(filepath.Join(req.Dir, r.file), []byte("resolved\n"), 0o600); err != nil {
+		return agentrt.Result{}, err //nolint:wrapcheck // a test double
+	}
+	if !r.commit {
+		return doneReport, nil
+	}
+	return doneReport, commitAs(ctx, req.Dir, "merge main", r.file)
 }
 
 // baseMovedWorker is a connected worker over an origin whose main moved
@@ -41,7 +48,7 @@ func (r resolver) Start(_ context.Context, req agentrt.Request) (agentrt.Result,
 func baseMovedWorker(t *testing.T, b resolver) (w *workerBuilder, g workerproto.WorkGrant, pushed, base string) {
 	t.Helper()
 	w, g, _ = connectedWorker(t, "", "")
-	w.rt = b
+	w.cfg.Runtime = b
 	bare := w.repos[0].Remote
 	seed := filepath.Join(t.TempDir(), "seed")
 	gitIn(t, filepath.Dir(seed), "clone", "-q", bare, seed)
@@ -65,61 +72,46 @@ func baseMovedWorker(t *testing.T, b resolver) (w *workerBuilder, g workerproto.
 	return w, g, pushed, base
 }
 
-// A worker's round on a pull request whose base moved merges the
-// base into the branch before its builder runs, tells the builder which
-// files conflict, and commits the resolved merge as a merge commit that
-// pushes as a fast-forward of the branch.
-func TestAWorkerRoundForAMovedBaseMergesItAndCommitsTheResolvedMerge(t *testing.T) {
-	var prompt string
-	w, g, pushed, base := baseMovedWorker(t, resolver{file: "lookup.go", resolve: true, prompt: &prompt})
-	ctx := context.Background()
-	tree, remove, err := w.prepare(ctx, g)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(remove)
-	head, err := w.build(ctx, tree, g)
-	if err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	for _, want := range []string{"lookup.go", "conflict"} {
-		if !strings.Contains(prompt, want) {
-			t.Errorf("the builder's prompt %q does not name %q", prompt, want)
+// A worker's round on a pull request whose base moved merges the base into
+// the branch before its builder runs, tells the builder which files
+// conflict, and pushes the resolved merge as a merge commit, whether afm or
+// the builder committed it.
+func TestAWorkerRoundForAMovedBaseMergesItAndPushesTheResolvedMerge(t *testing.T) {
+	for _, commit := range []bool{false, true} {
+		var prompt string
+		w, g, pushed, base := baseMovedWorker(t, resolver{file: "lookup.go", resolve: true, commit: commit, prompt: &prompt})
+		r := w.run(context.Background(), g)
+		if r.Outcome != workerproto.OutcomeDone {
+			t.Fatalf("builder commits %v: run = %+v", commit, r)
 		}
-	}
-	if parents := strings.Fields(gitOutput(t, tree, "rev-list", "--parents", "-n1", head)); len(parents) != 3 {
-		t.Errorf("head %s has parents %v; want a merge commit", head, parents[1:])
-	}
-	for _, c := range []string{pushed, base} {
-		gitIn(t, tree, "merge-base", "--is-ancestor", c, head)
-	}
-	if got := gitOutput(t, tree, "show", head+":lookup.go"); got != "resolved" {
-		t.Errorf("lookup.go = %q; want the builder's resolution", got)
-	}
-	if err := publishBranch(ctx, tree, g.Plan.Branch); err != nil {
-		t.Fatalf("push the merge: %v", err)
-	}
-	if got := gitOutput(t, tree, "ls-remote", "origin", "refs/heads/afm/xy-5049"); !strings.HasPrefix(got, head) {
-		t.Errorf("origin's branch = %q; want the merge %s", got, head)
+		for _, want := range []string{"lookup.go", "conflict"} {
+			if !strings.Contains(prompt, want) {
+				t.Errorf("the builder's prompt %q does not name %q", prompt, want)
+			}
+		}
+		bare := w.repos[0].Remote
+		if parents := strings.Fields(gitOutput(t, bare, "rev-list", "--parents", "-n1", "afm/xy-5049")); len(parents) != 3 {
+			t.Errorf("builder commits %v: parents %v; want a merge commit", commit, parents)
+		}
+		for _, c := range []string{pushed, base} {
+			gitIn(t, bare, "merge-base", "--is-ancestor", c, "afm/xy-5049")
+		}
+		if got := gitOutput(t, bare, "show", "afm/xy-5049:lookup.go"); got != "resolved" {
+			t.Errorf("lookup.go = %q; want the builder's resolution", got)
+		}
 	}
 }
 
-// A builder that leaves the merge's conflict unresolved fails the
-// round, naming the file, and nothing with conflict markers is committed.
+// A builder that leaves the merge's conflict unresolved fails the round,
+// naming the file, and nothing with conflict markers is pushed.
 func TestAWorkerRoundWhoseBuilderLeavesTheConflictFailsNamingIt(t *testing.T) {
 	var prompt string
 	w, g, pushed, _ := baseMovedWorker(t, resolver{file: "lookup.go", prompt: &prompt})
-	ctx := context.Background()
-	tree, remove, err := w.prepare(ctx, g)
-	if err != nil {
-		t.Fatal(err)
+	r := w.run(context.Background(), g)
+	if r.Outcome != workerproto.OutcomeFailed || !strings.Contains(r.Why, "lookup.go") {
+		t.Fatalf("run = %+v; want it to fail naming lookup.go", r)
 	}
-	t.Cleanup(remove)
-	head, err := w.build(ctx, tree, g)
-	if err == nil || !strings.Contains(err.Error(), "lookup.go") {
-		t.Fatalf("build = %q, %v; want it to fail naming lookup.go", head, err)
-	}
-	if got := gitOutput(t, tree, "rev-parse", "HEAD"); got != pushed {
-		t.Errorf("HEAD = %s; want the pushed head %s, nothing committed", got, pushed)
+	if got := gitOutput(t, w.repos[0].Remote, "rev-parse", "afm/xy-5049"); got != pushed {
+		t.Errorf("origin's branch = %s; want the pushed head %s", got, pushed)
 	}
 }

@@ -79,10 +79,15 @@ func runWorker(ctx context.Context, o cli.WorkerConnectOptions, home string, log
 	if err != nil {
 		return err
 	}
-	wb, err := newWorkerBuilder(w.Root, home, o.Repos, deps.rt, log)
+	wb, err := newWorkerBuilder(home, o.Repos, deps.rt, log)
 	if err != nil {
 		return err
 	}
+	relay, err := wb.linkTo(ctx, o, d, home, log)
+	if err != nil {
+		return err
+	}
+	defer relay()
 	client := conductorClient(o, d)
 	checkIns := fleet.NewCheckIns(fleet.CheckInsConfig{
 		Machine: o.Name, Conductor: client, Every: o.CheckInEvery, Test: fleet.SelfTester{}.Run, Log: log,
