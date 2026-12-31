@@ -15,6 +15,7 @@ import (
 	"github.com/DesiPwr/agenticforeman/internal/checkoutput"
 	"github.com/DesiPwr/agenticforeman/internal/checkrun"
 	"github.com/DesiPwr/agenticforeman/internal/conductor"
+	"github.com/DesiPwr/agenticforeman/internal/fleet"
 	"github.com/DesiPwr/agenticforeman/internal/github"
 	"github.com/DesiPwr/agenticforeman/internal/hub"
 	"github.com/DesiPwr/agenticforeman/internal/review"
@@ -48,6 +49,22 @@ type job struct {
 // handle does one grant's work and reports its result. Once the conductor
 // takes the lease back nothing more is sent for it.
 func (w *Worker) handle(ctx context.Context, g workerproto.WorkGrant) {
+	res, lost := w.work(ctx, g)
+	log := w.log.With("ticket", g.Ticket.Key, "task", g.Task)
+	if lost != nil {
+		log.Warn("the conductor took the ticket back, so its work here stops", "why", lost)
+		return
+	}
+	if err := w.c.Result(context.WithoutCancel(ctx), &res); err != nil {
+		log.Warn("report the ticket's result", "err", err)
+		return
+	}
+	log.Info("reported the ticket's result", "outcome", res.Outcome)
+}
+
+// work does one grant's work and gives its result, or why the conductor
+// took the lease back.
+func (w *Worker) work(ctx context.Context, g workerproto.WorkGrant) (workerproto.Result, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	j := &job{w: w, g: g}
@@ -60,19 +77,39 @@ func (w *Worker) handle(ctx context.Context, g workerproto.WorkGrant) {
 	}
 	j.remote = remoteStore{c: w.c, lease: g.Lease, ticket: g.Ticket.Key, lost: lost}
 	j.a = &agents{rt: w.cfg.Runtime, c: w.c, g: g, hub: w.cfg.Hub, hooks: w.cfg.Hooks, erred: lost}
+	if w.cfg.Args != nil {
+		j.a.args = w.cfg.Args(g)
+	}
 	log := w.log.With("ticket", g.Ticket.Key, "task", g.Task)
 	log.Info("granted a ticket")
 	res := j.do(ctx)
 	if lost := j.lostLease(); lost != nil {
-		log.Warn("the conductor took the ticket back, so its work here stops", "why", lost)
-		return
+		return res, lost
+	}
+	if w.cfg.Discard {
+		j.discard(res)
 	}
 	res.Lease, res.Ticket, res.Branch = g.Lease, g.Ticket.Key, g.Plan.Branch
-	if err := w.c.Result(context.WithoutCancel(ctx), &res); err != nil {
-		log.Warn("report the ticket's result", "err", err)
+	return res, nil
+}
+
+// root is the ticket's folder here.
+func (j *job) root() string {
+	return filepath.Join(j.w.cfg.Home, "work", j.g.Ticket.Key+"-"+shortLease(j.g.Lease))
+}
+
+// discard removes the ticket's folder once its work ended done.
+func (j *job) discard(res workerproto.Result) {
+	if _, err := os.Stat(j.root()); err != nil {
+		return // refused before anything was made
+	}
+	if res.Outcome != workerproto.OutcomeDone {
+		j.w.log.Warn("the ticket's work is kept here", "ticket", j.g.Ticket.Key, "dir", j.root())
 		return
 	}
-	log.Info("reported the ticket's result", "outcome", res.Outcome)
+	if err := os.RemoveAll(j.root()); err != nil {
+		j.w.log.Warn("remove the ticket's folder", "ticket", j.g.Ticket.Key, "err", err)
+	}
 }
 
 func (j *job) lose(err error) {
@@ -94,7 +131,11 @@ func (j *job) failed(err error) workerproto.Result {
 	if errors.Is(err, ErrLease) {
 		j.lose(err)
 	}
-	return workerproto.Result{Outcome: workerproto.OutcomeFailed, Head: j.head, Why: err.Error()}
+	outcome := workerproto.OutcomeFailed
+	if errors.Is(err, fleet.ErrHeld) {
+		outcome = workerproto.OutcomeHeld
+	}
+	return workerproto.Result{Outcome: outcome, Head: j.head, Why: err.Error()}
 }
 
 // do does the grant's task and says how it ended.
@@ -112,7 +153,7 @@ func (j *job) do(ctx context.Context) workerproto.Result {
 	}
 	defer stop()
 	summary := "reviewed on " + j.w.cfg.Machine
-	if j.g.Task == workerproto.TaskBuild {
+	if j.g.Task != workerproto.TaskReview {
 		var res *workerproto.Result
 		if summary, res = j.buildTurns(ctx); res != nil {
 			return *res
@@ -134,7 +175,7 @@ func (j *job) do(ctx context.Context) workerproto.Result {
 // and checks out its branch: the remote's when it has one, else new from
 // the base. A repo with a stack has it brought up for the ticket there.
 func (j *job) prepare(ctx context.Context) error {
-	root := filepath.Join(j.w.cfg.Home, "work", j.g.Ticket.Key+"-"+shortLease(j.g.Lease))
+	root := j.root()
 	if err := os.MkdirAll(root, 0o750); err != nil {
 		return fmt.Errorf("make the worktree's folder: %w", err)
 	}
@@ -224,6 +265,12 @@ func (j *job) checkConfig() checkrun.Config {
 // builder's summary, or the result that ends the work.
 func (j *job) buildTurns(ctx context.Context) (string, *workerproto.Result) {
 	req := runtime.Request{Dir: j.dir, Brief: j.g.Brief, Prompt: buildPrompt(j.g) + scheduler.StackBrief(j.sb), Agent: runtime.BuilderFor(j.g.Ticket.Key)}
+	note, after, err := j.before(ctx)
+	if err != nil {
+		r := j.failed(err)
+		return "", &r
+	}
+	req.Prompt += note
 	res, err := j.a.Start(ctx, req)
 	for turn := 1; ; turn++ {
 		if err != nil {
@@ -231,6 +278,10 @@ func (j *job) buildTurns(ctx context.Context) (string, *workerproto.Result) {
 			return "", &r
 		}
 		j.session = res.SessionID
+		if err := j.finish(ctx, turn, after); err != nil {
+			r := j.failed(err)
+			return "", &r
+		}
 		if err := j.push(ctx, turn); err != nil {
 			r := j.failed(err)
 			return "", &r
@@ -241,6 +292,26 @@ func (j *job) buildTurns(ctx context.Context) (string, *workerproto.Result) {
 		}
 		res, err = j.a.Resume(ctx, runtime.Request{Dir: j.dir, SessionID: j.session, Prompt: prompt, Agent: runtime.BuilderFor(j.g.Ticket.Key)})
 	}
+}
+
+// before runs Before ahead of the builder's first turn, when set.
+func (j *job) before(ctx context.Context) (string, func(context.Context) error, error) {
+	if j.w.cfg.Before == nil {
+		return "", nil, nil
+	}
+	return j.w.cfg.Before(ctx, j.dir, j.g)
+}
+
+// finish runs what Before left for after the first turn, with the output of
+// afm's checks put back first so it is not taken for the builder's work.
+func (j *job) finish(ctx context.Context, turn int, after func(context.Context) error) error {
+	if turn != 1 || after == nil {
+		return nil
+	}
+	if err := j.putBack(ctx); err != nil {
+		return err
+	}
+	return after(ctx)
 }
 
 // next reads a builder turn's report: the prompt for its next turn, or its
@@ -362,6 +433,11 @@ func (j *job) push(ctx context.Context, turn int) error {
 	if err := j.w.c.Push(ctx, &workerproto.PushRequest{Lease: j.g.Lease, Ticket: j.g.Ticket.Key, Branch: j.g.Plan.Branch}); err != nil {
 		return fmt.Errorf("ask to push %s: %w", j.g.Plan.Branch, err)
 	}
+	if j.w.cfg.MayPublish != nil {
+		if err := j.w.cfg.MayPublish(ctx, j.g.Lease); err != nil {
+			return err
+		}
+	}
 	// afm's one push path: a plain fast-forward, never forced.
 	if err := github.Push(ctx, j.dir, "origin", j.g.Plan.Branch); err != nil {
 		return fmt.Errorf("push %s: %w", j.g.Plan.Branch, err)
@@ -435,7 +511,7 @@ func (j *job) gate(ctx context.Context) *workerproto.Result {
 	if timeout <= 0 {
 		timeout = 30 * time.Minute
 	}
-	g, err := review.New(j.a, review.Config{Checks: checks, StackChecks: stackChecks, InStack: runner, MaxRounds: rounds, CheckTimeout: timeout,
+	g, err := review.New(j.a, review.Config{QAArgs: j.a.args.QA, ReviewerArgs: j.a.args.Reviewer, Checks: checks, StackChecks: stackChecks, InStack: runner, MaxRounds: rounds, CheckTimeout: timeout,
 		Record: func(ctx context.Context, _, kind, body string) {
 			if _, err := j.remote.AppendEvent(ctx, eventOf(kind, body)); err != nil {
 				j.w.log.Warn("record the gate's findings", "err", err)
@@ -482,16 +558,6 @@ func criteria(items []string) string {
 		fmt.Fprintf(&b, "* %s\n", c)
 	}
 	return b.String()
-}
-
-// GateWhy says why a gate did not pass, as a worker reports it; a
-// connected worker's review says the same.
-func GateWhy(out review.Outcome) string { return gateWhy(out) }
-
-// GateWaivers gives a gate on a worker the findings a person waived, as
-// the grant carries them; nil for none.
-func GateWaivers(ws []workerproto.Waiver) func(context.Context) []review.Waiver {
-	return gateWaivers(ws)
 }
 
 // gateWhy says why a gate did not pass.

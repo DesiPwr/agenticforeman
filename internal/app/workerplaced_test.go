@@ -29,6 +29,7 @@ import (
 // and a hook, each under the build's lease and over the worker's link.
 type linkedAgent struct {
 	c    *worker.Client
+	st   *store.Store
 	mu   sync.Mutex
 	errs []error
 }
@@ -40,8 +41,11 @@ func (a *linkedAgent) Resume(ctx context.Context, req agentrt.Request) (agentrt.
 }
 
 func (a *linkedAgent) Start(ctx context.Context, req agentrt.Request) (agentrt.Result, error) {
-	// The worker builds each ticket in a worktree named for its lease.
-	lease := filepath.Base(req.Dir)
+	l, err := a.st.LiveMachineLease(ctx, req.Agent.Ticket)
+	if err != nil {
+		return agentrt.Result{}, fmt.Errorf("the ticket's lease: %w", err)
+	}
+	lease := l.ID
 	_, herr := a.c.Hub(ctx, lease, hub.RoleBuilder, []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
 	_, kerr := a.c.Hook(ctx, &workerproto.HookCall{Lease: lease, Role: hub.RoleBuilder, Event: hub.HookPreToolUse, Root: req.Dir,
 		Input: `{"tool_name":"Read","tool_input":{"file_path":"README.md"}}`})
@@ -132,7 +136,7 @@ func TestATicketARunPlacesOnAConnectedWorkerIsBuiltThere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	agent := &linkedAgent{c: worker.NewClient("https://conductor", "ann-mbp", noCredential{}, d.HTTPClient())}
+	agent := &linkedAgent{st: st, c: worker.NewClient("https://conductor", "ann-mbp", noCredential{}, d.HTTPClient())}
 	workerLog := &lockedBuffer{}
 	go func() {
 		_ = runWorker(ctx, o, home, slog.New(slog.NewTextHandler(workerLog, nil)), quietWorkerDeps(agent))

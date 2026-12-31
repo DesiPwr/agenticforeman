@@ -130,8 +130,12 @@ func (writer) Resume(ctx context.Context, req agentrt.Request) (agentrt.Result, 
 	return writer{}.Start(ctx, req)
 }
 
-func (writer) Start(_ context.Context, req agentrt.Request) (agentrt.Result, error) {
-	return agentrt.Result{}, os.WriteFile(filepath.Join(req.Dir, req.Agent.Ticket+".txt"), []byte(req.Prompt), 0o600) //nolint:wrapcheck // a test double
+func (writer) Start(ctx context.Context, req agentrt.Request) (agentrt.Result, error) {
+	name := req.Agent.Ticket + ".txt"
+	if err := os.WriteFile(filepath.Join(req.Dir, name), []byte(req.Prompt), 0o600); err != nil {
+		return agentrt.Result{}, err //nolint:wrapcheck // a test double
+	}
+	return doneReport, commitAs(ctx, req.Dir, "feat(api): DEV-12 widgets", name)
 }
 
 // A ticket the conductor's desk hands to a connected worker is built there
@@ -186,7 +190,7 @@ func TestAConnectedWorkerBuildsTheTicketItIsHanded(t *testing.T) {
 		t.Fatalf("hand = %+v %v; want done", res, err)
 	}
 	out, err := exec.CommandContext(ctx, "git", "-C", bare, "show", "afm/dev-12:DEV-12.txt").Output()
-	if err != nil || !strings.Contains(string(out), "Build ticket DEV-12") {
+	if err != nil || !strings.Contains(string(out), "Build DEV-12: Widgets") {
 		t.Errorf("the pushed branch holds %q %v; want the builder's file", out, err)
 	}
 }

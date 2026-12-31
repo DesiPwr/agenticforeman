@@ -222,6 +222,13 @@ func MachineHandler(p WorkerPresence, builds WorkerBuildBackend, proved func(*ht
 		for pattern, h := range buildRoutes() {
 			routes[pattern] = func(w http.ResponseWriter, r *http.Request) { h(s, w, r, builds, r.PathValue("name")) }
 		}
+		// A ticket's in-stack checks wait in the conductor's check queue.
+		routes["POST /workers/{name}/checks/admit"] = func(w http.ResponseWriter, r *http.Request) {
+			s.workerCheckAdmit(w, r, builds, r.PathValue("name"))
+		}
+		routes["POST /workers/{name}/checks/done"] = func(w http.ResponseWriter, r *http.Request) {
+			s.workerCheckDone(w, r, builds, r.PathValue("name"))
+		}
 	}
 	for pattern, h := range routes {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {

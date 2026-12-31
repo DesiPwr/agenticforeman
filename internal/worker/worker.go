@@ -71,9 +71,47 @@ type Config struct {
 	// MaxTurns bounds a builder's turns on one ticket (default 6).
 	MaxTurns   int
 	Background []Background
-	Enrich     []func(ctx context.Context, r *workerproto.WorkRequest)
-	MayAsk     []func(ctx context.Context) (ok bool, why string)
-	Log        *slog.Logger
+	// Before, when set, readies a build's worktree before its builder's
+	// first turn: it gives what to add to that turn's prompt, and what to
+	// finish once the turn ends, nil for nothing.
+	Before func(ctx context.Context, dir string, g workerproto.WorkGrant) (note string, after func(context.Context) error, err error)
+	// Args, when set, are the flags each of a grant's agents runs with.
+	Args func(g workerproto.WorkGrant) AgentArgs
+	// MayPublish, when set, is asked before every push of a ticket's branch.
+	MayPublish func(ctx context.Context, lease string) error
+	// Discard removes a ticket's folder once its work ended done. Work
+	// that ended any other way stays, as it may hold commits not pushed.
+	Discard bool
+	Enrich  []func(ctx context.Context, r *workerproto.WorkRequest)
+	MayAsk  []func(ctx context.Context) (ok bool, why string)
+	Log     *slog.Logger
+}
+
+// AgentArgs are the flags of a ticket's builder, QA and reviewer.
+type AgentArgs struct{ Builder, QA, Reviewer []string }
+
+// RunGrant does one grant's work and says how it ended, for a caller that
+// asks for work and reports the result itself, as a connected worker does.
+// It needs cfg's Machine, Client, Home, Runtime, Hub and Hooks.
+func RunGrant(ctx context.Context, cfg Config, g workerproto.WorkGrant) workerproto.Result {
+	w := newWorker(cfg)
+	res, lost := w.work(ctx, g)
+	if lost != nil {
+		return workerproto.Result{Lease: g.Lease, Ticket: g.Ticket.Key, Branch: g.Plan.Branch,
+			Outcome: workerproto.OutcomeFailed, Why: lost.Error()}
+	}
+	return res
+}
+
+// newWorker is a worker on cfg, its unset settings defaulted.
+func newWorker(cfg Config) *Worker {
+	cfg.Slots = max(cfg.Slots, 1)
+	cfg.Poll = cmp.Or(cfg.Poll, 5*time.Second)
+	cfg.MaxTurns = cmp.Or(cfg.MaxTurns, 6)
+	if cfg.Log == nil {
+		cfg.Log = slog.New(slog.DiscardHandler)
+	}
+	return &Worker{cfg: cfg, c: cfg.Client, log: cfg.Log.With("machine", cfg.Machine)}
 }
 
 // Worker is one running worker loop.
@@ -109,13 +147,8 @@ func Run(ctx context.Context, cfg Config) error {
 		}
 		cfg.Pack = abs
 	}
-	cfg.Slots = max(cfg.Slots, 1)
-	cfg.Poll = cmp.Or(cfg.Poll, 5*time.Second)
-	cfg.MaxTurns = cmp.Or(cfg.MaxTurns, 6)
-	if cfg.Log == nil {
-		cfg.Log = slog.New(slog.DiscardHandler)
-	}
-	w := &Worker{cfg: cfg, c: cfg.Client, log: cfg.Log.With("machine", cfg.Machine)}
+	w := newWorker(cfg)
+	cfg = w.cfg
 	defer w.working.Wait()
 	info := Info{Machine: cfg.Machine, Conductor: cfg.Conductor, Client: cfg.Client, Pack: cfg.Pack, Busy: w.Busy}
 	for _, b := range cfg.Background {

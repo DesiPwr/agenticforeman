@@ -54,6 +54,9 @@ type BuildsConfig struct {
 	Prepare func(ctx context.Context, g workerproto.WorkGrant) (dir string, remove func(), err error)
 	Build   func(ctx context.Context, dir string, g workerproto.WorkGrant) (head string, err error)
 	Publish func(ctx context.Context, dir, branch string) error
+	// Job, when set, does a whole grant, build or review, and gives its
+	// result, in place of Prepare, Build, Publish and Review.
+	Job func(ctx context.Context, g workerproto.WorkGrant) workerproto.Result
 	// Review runs the review gate alone in dir, on the branch as pushed,
 	// for a grant whose task is a review, sending each record
 	// the gate keeps, such as its findings, through record. Nil is a
@@ -213,6 +216,9 @@ func (b *Builds) build(ctx context.Context, g workerproto.WorkGrant) {
 // ended.
 func (b *Builds) outcome(ctx context.Context, g workerproto.WorkGrant, log *slog.Logger) workerproto.Result {
 	r := workerproto.Result{Lease: g.Lease, Ticket: g.Ticket.Key, Outcome: workerproto.OutcomeDone, Branch: g.Plan.Branch}
+	if b.cfg.Job != nil {
+		return b.cfg.Job(ctx, g)
+	}
 	if g.Task == workerproto.TaskReview {
 		return b.reviewed(ctx, g, r, log)
 	}
