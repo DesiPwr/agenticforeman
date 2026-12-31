@@ -250,6 +250,12 @@ func flowGit(t *testing.T, dir string, args ...string) string {
 // for GitHub's.
 func remoteWithMain(t *testing.T) string {
 	t.Helper()
+	for _, k := range []string{"GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"} {
+		t.Setenv(k, "t")
+	}
+	for _, k := range []string{"GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"} {
+		t.Setenv(k, "t@x")
+	}
 	dir := t.TempDir()
 	remote := filepath.Join(dir, "remote.git")
 	flowGit(t, dir, "init", "-q", "--bare", "-b", "main", remote)
