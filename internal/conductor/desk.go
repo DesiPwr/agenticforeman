@@ -14,12 +14,14 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/DesiPwr/agenticforeman/internal/api"
 	"github.com/DesiPwr/agenticforeman/internal/github"
 	"github.com/DesiPwr/agenticforeman/internal/naming"
+	"github.com/DesiPwr/agenticforeman/internal/scheduler"
 	"github.com/DesiPwr/agenticforeman/internal/store"
 	"github.com/DesiPwr/agenticforeman/internal/tracker"
 	"github.com/DesiPwr/agenticforeman/internal/workerproto"
@@ -109,6 +111,13 @@ type Run struct {
 	// Hooks are what the run's agents' hooks and MCP servers need on a
 	// worker, as on the conductor.
 	Hooks workerproto.HookSpec
+	// Others are the run's other repos, by owner/name in lower case: a
+	// ticket whose work order names one is granted, reviewed and published
+	// with that repo's part, never this one's.
+	Others map[string]Run
+	// Unavailable, set on one of Others, is why a worker cannot be given
+	// that repo's tickets, which the conductor then builds.
+	Unavailable string
 }
 
 // Desk hands tickets to the machines that ask and keeps their record. One
@@ -163,8 +172,21 @@ type RunWorkers struct {
 // ForRun is r's worker builds.
 func (d *Desk) ForRun(r Run) *RunWorkers { return &RunWorkers{d: d, run: r} }
 
+// of is the worker builds of the repo o's ticket is built in.
+func (w *RunWorkers) of(o scheduler.WorkOrder) *RunWorkers {
+	if o.Repo == "" || strings.EqualFold(o.Repo, w.run.Repo) {
+		return w
+	}
+	r, ok := w.run.Others[strings.ToLower(o.Repo)]
+	if !ok {
+		r = Run{Repo: o.Repo, Unavailable: "the run has no worker settings for " + o.Repo}
+	}
+	r.ID = w.run.ID
+	return &RunWorkers{d: w.d, run: r}
+}
+
 // Slots are the approved slots of each online machine eligible for the
-// run. Affordability and the run's own busy slots are the placement's to
+// run, in any of its repos. Affordability and the run's own busy slots are the placement's to
 // weigh (internal/scheduler v2).
 func (w *RunWorkers) Slots(ctx context.Context) (map[string]int, error) {
 	ms, err := w.d.st.ListMachines(ctx)
@@ -173,11 +195,26 @@ func (w *RunWorkers) Slots(ctx context.Context) (map[string]int, error) {
 	}
 	out := map[string]int{}
 	for _, m := range ms {
-		if ok, _ := w.d.eligible(ctx, m, w.run); ok {
-			out[m.Name] = max(m.SlotsAllowed, 0)
+		for _, r := range w.runs() {
+			if ok, _ := w.d.eligible(ctx, m, r); ok {
+				out[m.Name] = max(m.SlotsAllowed, 0)
+				break
+			}
 		}
 	}
 	return out, nil
+}
+
+// runs are the run's part for each of its repos that workers can be given.
+func (w *RunWorkers) runs() []Run {
+	out := []Run{w.run}
+	for _, r := range w.run.Others {
+		if r.Unavailable == "" {
+			r.ID = w.run.ID
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // eligible is whether m is online and passes every eligibility for r.

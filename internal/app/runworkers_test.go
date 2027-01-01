@@ -58,7 +58,7 @@ func TestARunOnAServerBuildsOnItsWorkers(t *testing.T) {
 	}
 	dir, _ := remotedRepo(t)
 	o := cli.RunOptions{GitHubRepo: "acme/web", Repo: dir, Remote: "origin", Base: "main"}
-	w := runWorkersOf(ctx, b.runWorkers, o, pack.Default(), 7, nil)
+	w := runWorkersOf(ctx, b.runWorkers, o, nil, pack.Default(), nil, 7, nil)
 	if w == nil {
 		t.Fatal("a run on a server has no Workers; want the server's worker machines")
 	}
@@ -70,7 +70,7 @@ func TestARunOnAServerBuildsOnItsWorkers(t *testing.T) {
 		t.Errorf("Slots = %v; want %v", slots, want)
 	}
 	// A run outside a server, as afm run alone starts, has no workers.
-	if w := runWorkersOf(ctx, nil, o, pack.Default(), 7, nil); w != nil {
+	if w := runWorkersOf(ctx, nil, o, nil, pack.Default(), nil, 7, nil); w != nil {
 		t.Errorf("a run outside a server has Workers %v; want none", w)
 	}
 }
@@ -233,7 +233,7 @@ func TestAStackInThePackOffersTheRunsTicketsToWorkers(t *testing.T) {
 		Compose: []string{filepath.Join(packDir, "stacks", "web", "compose.yaml"), "compose.test.yml"}}
 	var got conductor.Run
 	hook := func(r conductor.Run) scheduler.Workers { got = r; return fakeRunWorkers{} }
-	if w := runWorkersOf(context.Background(), hook, o, p, 7, nil); w == nil {
+	if w := runWorkersOf(context.Background(), hook, o, nil, p, nil, 7, nil); w == nil {
 		t.Fatal("runWorkersOf = nil; want the run offered to workers")
 	}
 	want := &workerproto.StackSpec{Files: []string{filepath.Join("stacks", "web", "compose.yaml"), "compose.test.yml"},

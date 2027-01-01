@@ -35,22 +35,51 @@ func (b *backend) runWorkers(r conductor.Run) scheduler.Workers { return b.desk(
 // build at once. None without hook, when the run's remote cannot be read,
 // which a worker needs to clone and push, or when its stack cannot reach a
 // worker; the run then builds on the conductor alone, as before.
-func runWorkersOf(ctx context.Context, hook runWorkersHook, o cli.RunOptions, p pack.Pack, runID int64, log *slog.Logger) scheduler.Workers {
+func runWorkersOf(ctx context.Context, hook runWorkersHook, o cli.RunOptions, lanes []cli.RunOptions, p pack.Pack,
+	named func(string) naming.Shapes, runID int64, log *slog.Logger) scheduler.Workers {
 	if hook == nil {
 		return nil
 	}
-	var connectors []string
-	if o.GateSkill != "" {
-		connectors = pack.ToolServers(o.GateTools)
-	}
-	r, err := workerRun(ctx, o, p, runID, connectors)
+	r, err := workerRun(ctx, o, p, runID, gateConnectors(o))
 	if err != nil {
 		if log != nil {
 			log.Warn("this run builds on the conductor alone", "err", err)
 		}
 		return nil
 	}
+	r.Others = workerLanes(ctx, o, lanes, p, named, runID, log)
 	return hook(r)
+}
+
+// gateConnectors are the connectors the review of o's repo needs.
+func gateConnectors(o cli.RunOptions) []string {
+	if o.GateSkill == "" {
+		return nil
+	}
+	return pack.ToolServers(o.GateTools)
+}
+
+// workerLanes are the worker builds of the run's other repos, each with its
+// own remote, base, checks, stack and naming, as its lane on the conductor
+// has them. One that cannot be given to a worker says why, and the
+// conductor builds its tickets.
+func workerLanes(ctx context.Context, o cli.RunOptions, lanes []cli.RunOptions, p pack.Pack, named func(string) naming.Shapes,
+	runID int64, log *slog.Logger) map[string]conductor.Run {
+	out := map[string]conductor.Run{}
+	for _, lo := range lanes {
+		lo = withRunSettings(o, lo)
+		lp := p
+		lp.Git = named(lo.GitHubRepo)
+		r, err := workerRun(ctx, lo, lp, runID, gateConnectors(lo))
+		if err != nil {
+			if log != nil {
+				log.Warn("this repo's tickets build on the conductor alone", "repo", lo.GitHubRepo, "err", err)
+			}
+			r = conductor.Run{Repo: lo.GitHubRepo, Unavailable: err.Error()}
+		}
+		out[strings.ToLower(lo.GitHubRepo)] = r
+	}
+	return out
 }
 
 // workerRun is run runID's part in worker builds: what a worker is granted

@@ -25,6 +25,9 @@ type WorkOrder struct {
 	// Note is a person's note given with the ticket's latest resume, for a
 	// ticket with no earlier work; Earlier carries it otherwise.
 	Note string
+	// Repo is the repo the ticket is built in, owner/name, as the plan
+	// stands, tickets that joined the run included; empty for the run's own.
+	Repo string
 
 	contracts []store.Surface
 	onBase    []baseSurface
@@ -95,7 +98,7 @@ func (s *Scheduler) orderOf(ctx context.Context, t tracker.Ticket, c *carried, r
 
 // workOrder is t's part of the approved plan and its contracts.
 func (s *Scheduler) workOrder(ctx context.Context, t tracker.Ticket) (WorkOrder, error) {
-	var o WorkOrder
+	o := WorkOrder{Repo: s.repoOf(t.Key)}
 	if p, ok := s.planNow().(plan.Plan); ok {
 		if e, ok := p.Ticket(t.Key); ok {
 			o.Produces, o.Consumes = slices.Clone(e.Produces), slices.Clone(e.Consumes)
