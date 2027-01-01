@@ -55,6 +55,21 @@ func TestAWorkerBuildIsHandedItsPartOfThePlanAndItsContracts(t *testing.T) {
 	}
 }
 
+// A work order names the repo the plan builds its ticket in, so a worker
+// is granted that repo's; one in the run's own names none.
+func TestAWorkOrderNamesTheTicketsRepo(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "DEV-1")
+	s := r.scheduler(t, 1)
+	s.cfg.TicketRepos = map[string]string{"DEV-2": "acme/api"}
+	for key, want := range map[string]string{"DEV-1": "", "DEV-2": "acme/api"} {
+		o, err := s.workOrder(context.Background(), tracker.Ticket{Key: key})
+		if err != nil || o.Repo != want {
+			t.Errorf("%s: repo %q, %v; want %q", key, o.Repo, err, want)
+		}
+	}
+}
+
 // Workers that take a work order are built on through BuildOrdered, so
 // the order reaches the worker; those that do not, through Build.
 func TestTheSchedulerHandsWorkersThatTakeOneTheirWorkOrder(t *testing.T) {

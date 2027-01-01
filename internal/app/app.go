@@ -375,7 +375,7 @@ func prepareIn(ctx context.Context, o cli.RunOptions, p pack.Pack, tr tracker.Tr
 	deps.Pins = st
 	// The server's worker machines build the tickets placed on them, each
 	// adding its approved slots to how many build at once.
-	deps.Workers = runWorkersOf(ctx, workers, o, p, r.ID, deps.Log)
+	deps.Workers = runWorkersOf(ctx, workers, o, lanes, p, named, r.ID, deps.Log)
 	// Under serve with worker machines, a ticket placed on a worker builds
 	// there; the scheduler hands it through Remote only when the
 	// run has no Workers.

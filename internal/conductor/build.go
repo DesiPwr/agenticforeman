@@ -31,7 +31,7 @@ func (w *RunWorkers) Build(ctx context.Context, machine string, t tracker.Ticket
 // ticket's part of the approved plan and the brief the conductor's own
 // builder would get, contracts included. The scheduler uses it.
 func (w *RunWorkers) BuildOrdered(ctx context.Context, machine string, t tracker.Ticket, o scheduler.WorkOrder) (github.PR, error) {
-	return w.build(ctx, machine, t, &o)
+	return w.of(o).build(ctx, machine, t, &o)
 }
 
 var _ scheduler.ReviewingWorkers = (*RunWorkers)(nil)
@@ -39,7 +39,14 @@ var _ scheduler.ReviewingWorkers = (*RunWorkers)(nil)
 // Review has machine run t's review gate alone on its branch as pushed,
 // with no builder, for a ticket whose next step is its review,
 // and opens or keeps its pull request once the review passed.
-func (w *RunWorkers) Review(ctx context.Context, machine string, t tracker.Ticket, o scheduler.WorkOrder) (pr github.PR, err error) {
+func (w *RunWorkers) Review(ctx context.Context, machine string, t tracker.Ticket, o scheduler.WorkOrder) (github.PR, error) {
+	return w.of(o).review(ctx, machine, t, o)
+}
+
+func (w *RunWorkers) review(ctx context.Context, machine string, t tracker.Ticket, o scheduler.WorkOrder) (pr github.PR, err error) {
+	if w.run.Unavailable != "" {
+		return github.PR{}, fmt.Errorf("review %s on %s: %s", t.Key, machine, w.run.Unavailable)
+	}
 	defer func() {
 		if err != nil {
 			w.endLease(ctx, t.Key, err)
@@ -91,13 +98,17 @@ func (w *RunWorkers) endLease(ctx context.Context, key string, cause error) {
 
 func (w *RunWorkers) buildOn(ctx context.Context, machine string, t tracker.Ticket, o *scheduler.WorkOrder) (github.PR, error) {
 	d := w.d
+	if w.run.Unavailable != "" {
+		d.record(ctx, w.run.ID, t.Key, EventRefused, refusedBody{Machine: machine, What: "build", Why: w.run.Unavailable})
+		return github.PR{}, fmt.Errorf("%w: %s cannot be given %s: %s", scheduler.ErrWorkerRefused, machine, t.Key, w.run.Unavailable)
+	}
 	m, err := d.st.MachineByName(ctx, machine)
 	if err != nil {
 		return github.PR{}, fmt.Errorf("build %s on %s: %w", t.Key, machine, err)
 	}
 	if ok, why := d.eligible(ctx, m, w.run); !ok {
 		d.record(ctx, w.run.ID, t.Key, EventRefused, refusedBody{Machine: machine, What: "build", Why: why})
-		return github.PR{}, fmt.Errorf("build %s on %s: %s", t.Key, machine, why)
+		return github.PR{}, fmt.Errorf("%w: build %s on %s: %s", scheduler.ErrWorkerRefused, t.Key, machine, why)
 	}
 	review := w.placeReview(ctx, machine)
 	g, err := w.grant(ctx, m, t, workerproto.TaskBuild, hub.RoleBuilder, review.Machine == machine, o)
