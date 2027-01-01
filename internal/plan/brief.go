@@ -39,6 +39,11 @@ var ErrPromptTooLarge = errors.New("the architect's prompt is too large to send"
 // with "Prompt is too long", which names nothing to fix.
 const maxPromptChars = 500_000
 
+// maxRecordsChars is the most of a prompt the run's decision records may
+// take. A long run's records grow without end, and unbounded they push every
+// later turn over maxPromptChars, so no question is decided at all.
+const maxRecordsChars = 250_000
+
 // prompt is one turn's prompt, checked against maxPromptChars before it is
 // sent.
 func (a *Architect) prompt(ctx context.Context, q ask, problem error) (string, error) {
@@ -95,13 +100,28 @@ func (a *Architect) records(ctx context.Context) (string, error) {
 	if len(ds) == 0 {
 		return "(none yet)\n", nil
 	}
-	var b strings.Builder
+	lines := make([]string, len(ds))
 	for i, d := range ds {
-		fmt.Fprintf(&b, "%d. %s\n", i+1, compactJSON(map[string]any{
+		lines[i] = fmt.Sprintf("%d. %s\n", i+1, compactJSON(map[string]any{
 			"question": d.Question, "decision": d.Answer, "reason": d.Reason, "tickets": d.Tickets,
 		}))
 	}
-	return b.String(), nil
+	return newestRecords(lines), nil
+}
+
+// newestRecords joins the newest lines that fit in maxRecordsChars, oldest
+// first, and says how many older ones it left out.
+func newestRecords(lines []string) string {
+	from, size := len(lines), 0
+	for from > 0 && size+len(lines[from-1]) <= maxRecordsChars {
+		from--
+		size += len(lines[from])
+	}
+	kept := strings.Join(lines[from:], "")
+	if from == 0 {
+		return kept
+	}
+	return fmt.Sprintf("(%d older records are left out to keep this short)\n", from) + kept
 }
 
 // hubState is what the records alone do not say: leases held, tickets by
