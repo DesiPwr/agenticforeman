@@ -31,6 +31,11 @@ type Resources struct {
 	At      time.Time `json:"at"`
 	CPUs    int       `json:"cpus"`
 	Load    float64   `json:"load"`
+	// OS is the worker's platform as Go names it (darwin, linux), which
+	// decides whether its CPU idle or its load average is checked; "" from
+	// an older worker, whose reports have none. It is left out when empty,
+	// so those reports still read and the message keeps its version.
+	OS string `json:"os,omitempty"`
 	// CPUIdle is a percent; -1 when it could not be read.
 	CPUIdle          float64 `json:"cpu_idle"`
 	MemoryTotalMB    int     `json:"memory_total_mb"`

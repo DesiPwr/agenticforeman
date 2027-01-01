@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	goruntime "runtime"
 	"sync"
 	"testing"
 	"time"
@@ -35,7 +36,7 @@ func (f *fakeProcs) Processes(context.Context) ([]resources.Process, error) {
 
 func reading(m *workerMachine, procs *fakeProcs) workerReading {
 	return workerReading{
-		machine: m, procs: procs, cpus: 8,
+		machine: m, procs: procs, goos: "darwin", cpus: 8,
 		memoryTotal: func(context.Context) int64 { return 32 * gib },
 		docker: func(context.Context) (resources.DockerMemory, error) {
 			return resources.DockerMemory{TotalBytes: 16 * gib, UsedBytes: 2 * gib}, nil
@@ -129,7 +130,7 @@ func TestAWorkerWorksOutWhatItAffords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if low.Machine != "ann-mbp" || low.MemoryFreeMB != 4096 || low.MemoryTotalMB != 32768 || low.CPUs != 8 || low.DockerLimitMB != 16384 ||
+	if low.Machine != "ann-mbp" || low.OS != "darwin" || low.MemoryFreeMB != 4096 || low.MemoryTotalMB != 32768 || low.CPUs != 8 || low.DockerLimitMB != 16384 ||
 		low.DiskFreeMB != int(100*disk.GB>>20) || low.Power != workerproto.PowerBattery || low.BatteryPercent != 70 || low.Usage != 0.25 ||
 		low.WeeklyUsage != 0.4 || low.OwnerCPUPercent != 50 || low.Agents == nil || low.Stacks == nil {
 		t.Errorf("report = %+v", low)
@@ -234,7 +235,7 @@ func TestStartResourceReportsReadsThisMachine(t *testing.T) {
 	}
 	sent.mu.Lock()
 	defer sent.mu.Unlock()
-	if r := sent.got[0]; r.Machine != "here" || r.CPUs < 1 || r.MemoryTotalMB <= 0 || r.Usage != 0.3 || r.WeeklyUsage != 0.5 {
+	if r := sent.got[0]; r.Machine != "here" || r.OS != goruntime.GOOS || r.CPUs < 1 || r.MemoryTotalMB <= 0 || r.Usage != 0.3 || r.WeeklyUsage != 0.5 {
 		t.Errorf("report = %+v; want this machine's figures and its source's plan usage", r)
 	}
 }

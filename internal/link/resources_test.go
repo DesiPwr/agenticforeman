@@ -3,6 +3,10 @@ package link
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -53,4 +57,53 @@ func TestAWorkerIsToldWhyTheConductorRefusedItsResources(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "paused for the night") {
 		t.Fatalf("refusal %v does not say why", err)
 	}
+}
+
+// A conductor older than the report's platform field refuses it by name;
+// the worker sends the same report without it, so its figures still arrive.
+// Any other refusal is not sent again.
+func TestAnOlderConductorIsSentTheReportWithoutThePlatform(t *testing.T) {
+	r := resourcesOf("ann-mbp")
+	r.OS = "darwin"
+	older := &refusesOS{why: `read the report: decode resources: json: unknown field "os"`}
+	if err := older.client(t).SendResources(context.Background(), r); err != nil || older.posts != 2 {
+		t.Errorf("an older conductor: err %v after %d posts; want the report taken on the second", err, older.posts)
+	}
+	if r.OS != "darwin" {
+		t.Errorf("the caller's report now names platform %q; want it left alone", r.OS)
+	}
+	other := &refusesOS{why: "read the report: unexpected EOF"}
+	if err := other.client(t).SendResources(context.Background(), r); err == nil || other.posts != 1 {
+		t.Errorf("another refusal: err %v after %d posts; want it said after one", err, other.posts)
+	}
+}
+
+// refusesOS answers as a conductor that refuses, saying why, a report
+// naming a platform, and takes one that names none.
+type refusesOS struct {
+	why   string
+	posts int
+}
+
+func (c *refusesOS) client(t *testing.T) *Client {
+	t.Helper()
+	f := startConductor(t, store.MachineOnline)
+	cl := f.client(t, f.worker)
+	cl.http = &http.Client{Transport: c}
+	return cl
+}
+
+func (c *refusesOS) RoundTrip(req *http.Request) (*http.Response, error) {
+	c.posts++
+	raw, err := io.ReadAll(req.Body)
+	if err != nil {
+		return nil, fmt.Errorf("read the report: %w", err)
+	}
+	w := httptest.NewRecorder()
+	if strings.Contains(string(raw), `"os"`) {
+		http.Error(w, c.why, http.StatusBadRequest)
+	} else {
+		w.WriteHeader(http.StatusNoContent)
+	}
+	return w.Result(), nil
 }

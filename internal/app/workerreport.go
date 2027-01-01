@@ -60,6 +60,7 @@ func (w workerReading) from(src ResourceSource) workerReading {
 type workerReading struct {
 	machine     capacity.MachineReader
 	procs       resources.ProcessReader
+	goos        string
 	cpus        int
 	memoryTotal func(ctx context.Context) int64
 	docker      func(ctx context.Context) (resources.DockerMemory, error)
@@ -78,7 +79,7 @@ type workerReading struct {
 func systemReading(log *slog.Logger) workerReading {
 	home, _ := os.UserHomeDir()
 	return workerReading{
-		machine: capacity.System{CPU: &capacity.CPUMeter{}}, procs: resources.PS{}, cpus: goruntime.NumCPU(),
+		machine: capacity.System{CPU: &capacity.CPUMeter{}}, procs: resources.PS{}, goos: goruntime.GOOS, cpus: goruntime.NumCPU(),
 		memoryTotal: resources.MemoryTotal, docker: resources.Docker{}.Memory,
 		disk: disk.Reader{Path: home, Log: log}.Read, power: resources.Power, peak: &stackPeak{}, log: log,
 	}
@@ -123,7 +124,7 @@ func (w workerReading) read(ctx context.Context, machine string) (*workerproto.R
 	if err != nil {
 		return nil, fmt.Errorf("read this machine's memory and load: %w", err)
 	}
-	r := &workerproto.Resources{Machine: machine, CPUs: w.cpus, Load: m.Load, CPUIdle: m.CPUIdle, MemoryFreeMB: int(m.FreeMemory >> 20),
+	r := &workerproto.Resources{Machine: machine, OS: w.goos, CPUs: w.cpus, Load: m.Load, CPUIdle: m.CPUIdle, MemoryFreeMB: int(m.FreeMemory >> 20),
 		MemoryTotalMB: int(w.memoryTotal(ctx) >> 20), BatteryPercent: -1, Power: workerproto.PowerUnknown}
 	if r.Power, r.BatteryPercent = w.power(ctx); r.Power == "" {
 		r.Power = workerproto.PowerUnknown
@@ -147,7 +148,7 @@ func (w workerReading) read(ctx context.Context, machine string) (*workerproto.R
 	if w.stackPeak != nil {
 		largest = max(largest, w.stackPeak(ctx))
 	}
-	r.Affordable = workerLimits(r.CPUs, w.peak.see(largest)).Afford(capacity.FiguresFrom(r, disk.Limits{})).Total
+	r.Affordable = workerLimits(r.OS, r.CPUs, w.peak.see(largest)).Afford(capacity.FiguresFrom(r, disk.Limits{})).Total
 	return r, nil
 }
 

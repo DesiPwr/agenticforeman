@@ -12,6 +12,7 @@ export interface Share {
 export interface Resources {
   machine: string;
   at: string;
+  os?: string; // missing from an older worker's report
   cpus: number;
   load: number;
   cpu_idle: number;

@@ -51,32 +51,49 @@ func (s *Server) resources(w http.ResponseWriter, r *http.Request) {
 }
 
 // SendResources sends this machine's resources report to the conductor
-// over the route in use, so the client is a worker's resource sender.
+// over the route in use, so the client is a worker's resource sender. A
+// conductor older than the report's platform refuses a field it does not
+// know, so it is sent the report without it.
 func (c *Client) SendResources(ctx context.Context, r *workerproto.Resources) error {
 	if c.d.Current().Route.Addr == "" {
 		if _, err := c.d.Pick(ctx); err != nil {
 			return err
 		}
 	}
+	status, msg, err := c.postResources(ctx, r)
+	if err == nil && r.OS != "" && status == http.StatusBadRequest && strings.Contains(msg, `unknown field "os"`) {
+		older := *r
+		older.OS = ""
+		status, msg, err = c.postResources(ctx, &older)
+	}
+	if err != nil {
+		return err
+	}
+	if status != http.StatusNoContent {
+		return fmt.Errorf("the conductor refused the resources report: %d %s: %s", status, http.StatusText(status), msg)
+	}
+	return nil
+}
+
+// postResources posts r once, and returns the conductor's status and what
+// it said.
+func (c *Client) postResources(ctx context.Context, r *workerproto.Resources) (int, string, error) {
 	raw, err := workerproto.Encode(r)
 	if err != nil {
-		return fmt.Errorf("encode the resources report: %w", err)
+		return 0, "", fmt.Errorf("encode the resources report: %w", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://conductor"+ResourcesPath, bytes.NewReader(raw))
 	if err != nil {
-		return fmt.Errorf("send resources to the conductor: %w", err)
+		return 0, "", fmt.Errorf("send resources to the conductor: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	// The conductor keeps the latest figures, so one sent twice is one.
 	req.Header.Set(ResendKey, rand.Text())
 	res, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("send resources to the conductor: %w", err)
+		return 0, "", fmt.Errorf("send resources to the conductor: %w", err)
 	}
 	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode != http.StatusNoContent {
-		msg, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
-		return fmt.Errorf("the conductor refused the resources report: %s: %s", res.Status, strings.TrimSpace(string(msg)))
-	}
-	return nil
+	msg, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
+	return res.StatusCode, strings.TrimSpace(string(msg)), nil
 }
