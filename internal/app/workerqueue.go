@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 
@@ -30,6 +31,7 @@ func (b *backend) checkQueue() *capacity.CheckQueue {
 		b.workerChecks.q = capacity.NewCheckQueue(capacity.CheckQueueConfig{
 			Room: workerRoom(b.st), Usage: checkUsage(b.st), Record: recordCheckUsage(b.st, b.cfg.Log),
 			Rank: checkRank(b.st), Note: noteRoomWait(b.st, b.cfg.Log), Log: b.cfg.Log,
+			Ended: leaseOver(b.st),
 		})
 	})
 	return b.workerChecks.q
@@ -44,8 +46,20 @@ func (b *backend) WorkerCheckAdmit(ctx context.Context, name string, a *workerpr
 		return nil, err
 	}
 	ok, why := b.checkQueue().Try(ctx, capacity.CheckAsk{ID: name + "/" + a.ID, Machine: name, Run: l.RunID, Repo: a.Repo,
-		Key: l.Ticket, Check: queuedName(a.Check), Stack: worker.LeaseTag(l.ID)})
+		Key: l.Ticket, Check: queuedName(a.Check), Stack: worker.LeaseTag(l.ID), Lease: l.ID})
 	return &workerproto.CheckAdmitAnswer{Admitted: ok, Why: why}, nil
+}
+
+// leaseOver is whether the lease a worker's check was asked under is over.
+// One that cannot be read is taken to hold still.
+func leaseOver(st *store.Store) func(ctx context.Context, a capacity.CheckAsk) bool {
+	return func(ctx context.Context, a capacity.CheckAsk) bool {
+		l, err := st.GetMachineLease(ctx, a.Lease)
+		if errors.Is(err, store.ErrNotFound) {
+			return true
+		}
+		return err == nil && !l.RevokedAt.IsZero()
+	}
 }
 
 // WorkerCheckDone frees an admitted check's room on its worker and keeps

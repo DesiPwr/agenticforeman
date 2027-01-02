@@ -13,6 +13,7 @@ import (
 	"github.com/DesiPwr/agenticforeman/internal/fleet"
 	"github.com/DesiPwr/agenticforeman/internal/scheduler"
 	"github.com/DesiPwr/agenticforeman/internal/store"
+	"github.com/DesiPwr/agenticforeman/internal/worker"
 	"github.com/DesiPwr/agenticforeman/internal/workerproto"
 )
 
@@ -150,5 +151,110 @@ func TestWorkerChecksWaitForDockerMemoryOnTheirWorker(t *testing.T) {
 	}
 	if !ask("DEV-1", "a") || ask("DEV-2", "b") {
 		t.Error("want the first admitted and the second held: 2 GiB free, less the first's 1 GiB and its own, leaves none of the 512 MiB margin")
+	}
+}
+
+// reportChecks is name's next report: free MiB of Docker memory, and the
+// check containers running under leases.
+func reportChecks(t *testing.T, f *backendFixture, name string, freeMB int, leases ...string) {
+	t.Helper()
+	ctx := context.Background()
+	m, err := f.st.MachineByName(ctx, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := workerproto.Resources{Machine: name, CPUs: 32, DockerLimitMB: 16 << 10, DockerUsedMB: 16<<10 - freeMB}
+	for _, l := range leases {
+		r.Checks = append(r.Checks, workerproto.CheckMemory{Lease: worker.LeaseTag(l), MemoryMB: 256})
+	}
+	body, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.AddMachineResources(ctx, store.MachineResources{MachineID: m.ID, At: time.Now(), Body: string(body)}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// oneCheckRoom is a worker with Docker memory for one 1 GiB check at a
+// time, and what asks for one there under a ticket's lease.
+func oneCheckRoom(t *testing.T) (*backendFixture, map[string]string, func(key string) *workerproto.CheckAdmitAnswer) {
+	t.Helper()
+	ctx := context.Background()
+	f := newBackendFixture(t)
+	leases := workerWithLeases(t, f, "ann", 32, 2<<10, "DEV-1", "DEV-2", "DEV-3")
+	if err := f.st.RecordCheckUsage(ctx, "acme/pipes", "make test", store.CheckUsage{CoresAvg: 1, MemoryPeak: 1 << 30}); err != nil {
+		t.Fatal(err)
+	}
+	return f, leases, func(key string) *workerproto.CheckAdmitAnswer {
+		t.Helper()
+		ans, err := f.b.WorkerCheckAdmit(ctx, "ann",
+			&workerproto.CheckAdmit{Machine: "ann", Lease: leases[key], ID: key, Repo: "acme/pipes", Check: "make test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ans
+	}
+}
+
+// A worker never says a check ended once its lease is taken back, as the
+// agent's hub running it is gone with the agent, so the room is freed with
+// the lease.
+func TestALeaseTakenBackFreesItsRunningChecksRoom(t *testing.T) {
+	t.Parallel()
+	f, leases, ask := oneCheckRoom(t)
+	if !ask("DEV-1").Admitted || ask("DEV-2").Admitted {
+		t.Fatal("want the first admitted and the second held")
+	}
+	if err := f.st.RevokeMachineLease(context.Background(), leases["DEV-1"], "the run stopped"); err != nil {
+		t.Fatal(err)
+	}
+	if a := ask("DEV-2"); !a.Admitted {
+		t.Errorf("after the first's lease was taken back = %+v; want it admitted", a)
+	}
+}
+
+// A taken-back lease's check holds its room while the worker still reports
+// its container running.
+func TestATakenBackCheckStillRunningKeepsItsRoom(t *testing.T) {
+	t.Parallel()
+	f, leases, ask := oneCheckRoom(t)
+	if !ask("DEV-1").Admitted || ask("DEV-2").Admitted {
+		t.Fatal("want the first admitted and the second held")
+	}
+	if err := f.st.RevokeMachineLease(context.Background(), leases["DEV-1"], "the run stopped"); err != nil {
+		t.Fatal(err)
+	}
+	reportChecks(t, f, "ann", 2<<10-256, leases["DEV-1"])
+	if a := ask("DEV-2"); a.Admitted {
+		t.Fatalf("while its container runs = %+v; want it held", a)
+	}
+	reportChecks(t, f, "ann", 2<<10)
+	if a := ask("DEV-2"); !a.Admitted {
+		t.Errorf("once its container is gone = %+v; want it admitted", a)
+	}
+}
+
+// A taken-back lease's waiting check leaves the line at once, so it does not
+// go first ahead of the others, and its ticket no longer says it waits.
+func TestALeaseTakenBackTakesItsWaitingCheckOutOfTheLine(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f, leases, ask := oneCheckRoom(t)
+	if !ask("DEV-1").Admitted || ask("DEV-2").Admitted || ask("DEV-3").Admitted {
+		t.Fatal("want the first admitted and the others held")
+	}
+	if err := f.st.RevokeMachineLease(ctx, leases["DEV-2"], "the run stopped"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.b.WorkerCheckDone(ctx, "ann", &workerproto.CheckDone{Machine: "ann", Lease: leases["DEV-1"], ID: "DEV-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if a := ask("DEV-3"); !a.Admitted {
+		t.Errorf("behind a taken-back waiter = %+v; want it admitted", a)
+	}
+	evs, err := f.st.ListSubjectEvents(ctx, f.run.ID, "DEV-2", scheduler.CapacityEventKinds...)
+	if state, why := scheduler.CapacityState(evs); err != nil || state == scheduler.CapacityWaiting {
+		t.Errorf("DEV-2's capacity = %q %q, %v; want its wait cleared", state, why, err)
 	}
 }

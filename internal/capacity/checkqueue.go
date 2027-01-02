@@ -88,7 +88,8 @@ func (r Rank) compare(o Rank) int {
 // and key, and the check's name. ID names the ask across a worker's polls;
 // an empty one is given one by Admit. Stack names the ticket's stack on the
 // machine, as the machine's room names it for a running check; with none,
-// what the check uses is not known.
+// what the check uses is not known. Lease is the lease a worker's ask was
+// made under, "" for one of the conductor's own.
 type CheckAsk struct {
 	ID      string `json:"id"`
 	Machine string `json:"machine"`
@@ -97,6 +98,7 @@ type CheckAsk struct {
 	Key     string `json:"key"`
 	Check   string `json:"check"`
 	Stack   string `json:"stack,omitempty"`
+	Lease   string `json:"lease,omitempty"`
 }
 
 // Release ends an admitted check, with what it measured, freeing its room.
@@ -108,8 +110,9 @@ type Release func(ctx context.Context, used CheckUse)
 // own machine and the lock file it shares with other servers there (nil
 // for none), the margins (zero is DefaultCoreMargin and
 // DefaultDockerMargin), how often a waiting check looks again (zero is
-// DefaultQueueEvery), and how long a worker's check holds its room at most
-// (zero is DefaultRemoteHold).
+// DefaultQueueEvery), how long a worker's check holds its room at most
+// (zero is DefaultRemoteHold), and whether the lease a worker's ask was
+// made under is over, taken back or finished (nil is never).
 type CheckQueueConfig struct {
 	Room         func(ctx context.Context, machine string) (MachineRoom, error)
 	Usage        func(ctx context.Context, repo, check string) (CheckUse, bool)
@@ -122,6 +125,7 @@ type CheckQueueConfig struct {
 	MemoryMargin int64
 	Every        time.Duration
 	RemoteHold   time.Duration
+	Ended        func(ctx context.Context, a CheckAsk) bool
 	Now          func() time.Time
 	Log          *slog.Logger
 }
@@ -204,7 +208,7 @@ func (q *CheckQueue) Try(ctx context.Context, a CheckAsk) (bool, string) {
 	if _, ok := q.running[a.ID]; ok {
 		return true, ""
 	}
-	q.expire()
+	q.expire(ctx)
 	w := q.waiting[a.ID]
 	if w == nil {
 		w = q.enqueue(ctx, a)
@@ -299,19 +303,55 @@ func (q *CheckQueue) enqueue(ctx context.Context, a CheckAsk) *queued {
 }
 
 // expire drops a worker's asks it stopped polling for, and its admitted
-// checks past the longest hold, as when the worker went away.
-func (q *CheckQueue) expire() {
+// checks past the longest hold, as when the worker went away. It also drops
+// those of a lease that is over, as the worker may never say they ended:
+// the process that would have said so goes with the agent.
+func (q *CheckQueue) expire(ctx context.Context) {
+	q.expireWaiting(ctx)
 	now := q.cfg.Now()
-	for id, w := range q.waiting {
-		if w.ask.Machine != q.cfg.Local && now.Sub(w.seen) > 3*q.cfg.Every+time.Minute {
-			delete(q.waiting, id)
-		}
-	}
 	for id, r := range q.running {
-		if r.ask.Machine != q.cfg.Local && now.Sub(r.seen) > q.cfg.RemoteHold {
+		if r.ask.Machine == q.cfg.Local {
+			continue
+		}
+		if now.Sub(r.seen) > q.cfg.RemoteHold || q.ended(ctx, r.ask) && !q.stillRuns(ctx, r.ask) {
 			delete(q.running, id)
 		}
 	}
+}
+
+// expireWaiting is expire for the checks still waiting. One of a lease that
+// is over leaves at once, its ticket's note cleared.
+func (q *CheckQueue) expireWaiting(ctx context.Context) {
+	now := q.cfg.Now()
+	for id, w := range q.waiting {
+		if w.ask.Machine == q.cfg.Local {
+			continue
+		}
+		over := q.ended(ctx, w.ask)
+		if !over && now.Sub(w.seen) <= 3*q.cfg.Every+time.Minute {
+			continue
+		}
+		delete(q.waiting, id)
+		if over && w.noted != "" {
+			q.note(ctx, w.ask, "")
+		}
+	}
+}
+
+// ended is whether the lease a was made under is over.
+func (q *CheckQueue) ended(ctx context.Context, a CheckAsk) bool {
+	return q.cfg.Ended != nil && q.cfg.Ended(ctx, a)
+}
+
+// stillRuns is whether the machine still names a check container running in
+// a's stack, which keeps its room until the worker has stopped it. A room
+// that cannot be read keeps it too.
+func (q *CheckQueue) stillRuns(ctx context.Context, a CheckAsk) bool {
+	room, err := q.room(ctx, a.Machine)
+	if err != nil {
+		return true
+	}
+	return slices.ContainsFunc(room.Checks, func(c RunningMemory) bool { return a.Stack != "" && c.Stack == a.Stack })
 }
 
 // admit says why w may not run now, "" when it may. Only the first waiting
