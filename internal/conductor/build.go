@@ -146,6 +146,7 @@ func (w *RunWorkers) grant(ctx context.Context, m store.Machine, t tracker.Ticke
 		Lease: l.ID, Run: w.run.ID, Task: taskName, Role: role, Remote: w.run.Remote,
 		Ticket: workerproto.Ticket{Key: t.Key, Title: t.Title, Criteria: tracker.CriteriaItems(t.Description)},
 		Checks: w.run.Checks, Gate: gate, Stack: w.run.Stack, Hooks: w.run.Hooks, CommitTemplate: w.run.CommitTemplate,
+		Builder: w.run.Builder,
 	}
 	g.Plan = w.planPart(t, o)
 	if e := earlierOf(o); e != nil {

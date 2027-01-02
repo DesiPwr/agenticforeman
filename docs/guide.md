@@ -249,6 +249,13 @@ refused in every run, passed as disallowed tools, which no allowed pattern overr
 infrastructure. It holds for a repo held with `--with-repo` too, and the plan, `afm plan --show`
 and the plan page list it.
 
+A ticket built on a worker machine gets the same: the grant carries the run's and the recipe's
+`builder_allow`, the pack's `builder_tools` and the recipe's `builder_deny`. The worker checks each
+pattern again with its own afm and, if it will not take one, refuses the ticket, which the conductor
+then builds. An MCP tool in `builder_tools` works there only if the worker's owner has added its
+server (`claude mcp add`); without it the worker's log says so and the tool is missing from the
+builder.
+
 A repo with no recipe and no `make lint` and `make test` targets gets its checks from `--check`,
 which `afm plan` also takes and records with the plan; a repo held with `--with-repo` takes its
 own as `check=`, repeated: `--with-repo owner/gitops=../gitops,check="make lint",check="make test"`.

@@ -31,7 +31,8 @@ type workerBuilds struct {
 // workerSide is a run's readier that can hand its tickets to workers: the
 // server's runReadier while serve has worker machines.
 type workerSide interface {
-	workerSide(runRepo string, ticketRepos map[string]string, next scheduler.Placement) (scheduler.Placement, scheduler.Remote, scheduler.Health)
+	workerSide(runRepo string, ticketRepos map[string]string, builders map[string]workerproto.BuilderSpec,
+		next scheduler.Placement) (scheduler.Placement, scheduler.Remote, scheduler.Health)
 }
 
 // workerSideOf sets deps' remote builds and health from the run's readier
@@ -39,19 +40,21 @@ type workerSide interface {
 // to workers that may take each ticket now, on the conductor's
 // versions; otherwise every ticket builds on the conductor, as before
 // workers.
-func workerSideOf(deps *scheduler.Deps, ready func(int64) scheduler.Readier, runID int64, runRepo string, ticketRepos map[string]string) {
+func workerSideOf(deps *scheduler.Deps, ready func(int64) scheduler.Readier, runID int64, runRepo string, ticketRepos map[string]string,
+	builders map[string]workerproto.BuilderSpec) {
 	ws, ok := readierOf(ready, runID).(workerSide)
 	if !ok {
 		return
 	}
-	place, remote, health := ws.workerSide(runRepo, ticketRepos, deps.Placement)
+	place, remote, health := ws.workerSide(runRepo, ticketRepos, builders, deps.Placement)
 	if remote == nil {
 		return
 	}
 	deps.Placement, deps.Remote, deps.Health = place, remote, health
 }
 
-func (r runReadier) workerSide(runRepo string, ticketRepos map[string]string, next scheduler.Placement) (scheduler.Placement, scheduler.Remote, scheduler.Health) {
+func (r runReadier) workerSide(runRepo string, ticketRepos map[string]string, builders map[string]workerproto.BuilderSpec,
+	next scheduler.Placement) (scheduler.Placement, scheduler.Remote, scheduler.Health) {
 	wb := r.b.builds
 	if wb == nil {
 		return nil, nil, nil
@@ -65,7 +68,7 @@ func (r runReadier) workerSide(runRepo string, ticketRepos map[string]string, ne
 		Machines: wb.machines,
 		Versions: func() link.Versions { return wb.versions },
 	}
-	return place, deskRemote{desk: wb.desk, runRepo: runRepo}, wb.health
+	return place, deskRemote{desk: wb.desk, runRepo: runRepo, builders: builders}, wb.health
 }
 
 // fleetPlacement keeps next's choice of a worker only while that worker
@@ -127,10 +130,20 @@ func (p fleetPlacement) keep(ctx context.Context, t tracker.Ticket, pl scheduler
 type deskRemote struct {
 	desk    *conductor.Desk
 	runRepo string
+	// builders are each repo's builder commands, by owner/name in lower
+	// case.
+	builders map[string]workerproto.BuilderSpec
+}
+
+// grant is the work grant for b, with its repo's builder commands.
+func (d deskRemote) grant(b scheduler.RemoteBuild) workerproto.WorkGrant {
+	g := grantOf(b, d.runRepo)
+	g.Builder = d.builders[strings.ToLower(g.Plan.Repo)]
+	return g
 }
 
 func (d deskRemote) Build(ctx context.Context, b scheduler.RemoteBuild) (scheduler.RemoteResult, error) {
-	res, err := d.desk.Hand(ctx, b.Machine, grantOf(b, d.runRepo))
+	res, err := d.desk.Hand(ctx, b.Machine, d.grant(b))
 	switch {
 	case errors.Is(err, conductor.ErrLeaseRevoked):
 		return scheduler.RemoteResult{}, fmt.Errorf("%w: %w", scheduler.ErrTakenBack, err)

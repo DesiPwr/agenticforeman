@@ -379,7 +379,7 @@ func prepareIn(ctx context.Context, o cli.RunOptions, p pack.Pack, tr tracker.Tr
 	// Under serve with worker machines, a ticket placed on a worker builds
 	// there; the scheduler hands it through Remote only when the
 	// run has no Workers.
-	workerSideOf(&deps, ready, r.ID, o.GitHubRepo, ticketRepos(approved))
+	workerSideOf(&deps, ready, r.ID, o.GitHubRepo, ticketRepos(approved), builderSpecs(o, lanes))
 	sbx, err := runSandboxes(deps, closers)
 	if err != nil {
 		return stopped(err)

@@ -152,6 +152,19 @@ type WorkGrant struct {
 	// builder's commits to before every push, as the conductor does
 	//; empty when the repo sets none.
 	CommitTemplate string `json:"commit_template,omitempty"`
+	// Builder are the commands and tools the ticket's builder and QA are
+	// allowed and refused beyond afm's own, as on the conductor.
+	Builder BuilderSpec `json:"builder"`
+}
+
+// BuilderSpec is what a run adds to, and takes from, the tools of its
+// builder and QA: Allow the run's and its stack recipe's builder_allow
+// patterns, Tools the pack's builder_tools, and Deny the recipe's
+// builder_deny. The machine checks each again before it uses any.
+type BuilderSpec struct {
+	Allow []string `json:"allow,omitempty"`
+	Tools []string `json:"tools,omitempty"`
+	Deny  []string `json:"deny,omitempty"`
 }
 
 // EarlierWork is a ticket's earlier work: its pushed branch and its open
@@ -276,8 +289,8 @@ const (
 	OutcomeStalled = "stalled"
 	OutcomeFailed  = "failed"
 	// OutcomeRefused is a machine refusing the ticket before doing any of
-	// it, as it cannot bring its stack up as the conductor would
-	//; the conductor builds it instead.
+	// it, as it cannot bring its stack up as the conductor would, or will
+	// not give its agents the grant's commands; the conductor builds it.
 	OutcomeRefused = "refused"
 	// OutcomeHeld is a machine stopping the ticket for a person's decision
 	// that no builder can make, such as commits already pushed out of the

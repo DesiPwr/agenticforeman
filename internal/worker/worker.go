@@ -75,8 +75,9 @@ type Config struct {
 	// first turn: it gives what to add to that turn's prompt, and what to
 	// finish once the turn ends, nil for nothing.
 	Before func(ctx context.Context, dir string, g workerproto.WorkGrant) (note string, after func(context.Context) error, err error)
-	// Args, when set, are the flags each of a grant's agents runs with.
-	Args func(g workerproto.WorkGrant) AgentArgs
+	// Args, when set, are the flags each of a grant's agents runs with; an
+	// error refuses the grant before any agent runs.
+	Args func(g workerproto.WorkGrant) (AgentArgs, error)
 	// MayPublish, when set, is asked before every push of a ticket's branch.
 	MayPublish func(ctx context.Context, lease string) error
 	// Discard removes a ticket's folder once its work ended done. Work

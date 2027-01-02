@@ -14,6 +14,7 @@ import (
 	"github.com/DesiPwr/agenticforeman/internal/claudecli"
 	"github.com/DesiPwr/agenticforeman/internal/fleet"
 	"github.com/DesiPwr/agenticforeman/internal/link"
+	"github.com/DesiPwr/agenticforeman/internal/pack"
 	"github.com/DesiPwr/agenticforeman/internal/runtime"
 	"github.com/DesiPwr/agenticforeman/internal/toolallow"
 	"github.com/DesiPwr/agenticforeman/internal/worker"
@@ -80,10 +81,14 @@ func (w *workerBuilder) run(ctx context.Context, g workerproto.WorkGrant) worker
 	return worker.RunGrant(ctx, w.cfg, g)
 }
 
-// workerAgentArgs are a connected worker's agents' flags, as the
-// conductor gives its own: the builder edits and commits, QA and the
-// reviewer read.
-func workerAgentArgs(g workerproto.WorkGrant) worker.AgentArgs {
+// workerAgentArgs are a worker's agents' flags, as the conductor gives
+// its own: the builder edits and commits, QA and the reviewer read, and
+// the builder and QA are allowed and refused what the grant's run says.
+// A pattern this machine will not take refuses the grant.
+func workerAgentArgs(g workerproto.WorkGrant) (worker.AgentArgs, error) {
+	if err := checkBuilderSpec(g.Builder); err != nil {
+		return worker.AgentArgs{}, fmt.Errorf("this machine does not take the grant's builder commands: %w", err)
+	}
 	var checks []string
 	for _, c := range g.Checks {
 		if !c.Local {
@@ -91,8 +96,33 @@ func workerAgentArgs(g workerproto.WorkGrant) worker.AgentArgs {
 		}
 	}
 	stackTest := g.Stack != nil
-	return worker.AgentArgs{Builder: toolallow.BuilderArgs(nil), QA: qaArgs(checks, g.Hooks.TestCommand, stackTest),
-		Reviewer: reviewerArgs("", nil, stackTest)}
+	b := g.Builder
+	return worker.AgentArgs{Builder: builderArgs(b.Allow, b.Tools, b.Deny),
+		QA:       toolallow.WithDenied(qaArgs(checks, g.Hooks.TestCommand, stackTest), b.Deny),
+		Reviewer: reviewerArgs("", nil, stackTest)}, nil
+}
+
+// checkBuilderSpec holds every pattern of a grant to what the conductor's
+// run and pack were held to, as a grant is not trusted to have passed it:
+// an added command never runs git or a shell, and an added tool never
+// writes. A deny that could not be applied is refused too, not dropped.
+func checkBuilderSpec(s workerproto.BuilderSpec) error {
+	for _, c := range []struct {
+		what     string
+		patterns []string
+		check    func(string) error
+	}{
+		{"builder_allow", s.Allow, toolallow.Check},
+		{"builder_tools", s.Tools, pack.CheckBuilderTool},
+		{"builder_deny", s.Deny, toolallow.CheckDeny},
+	} {
+		for _, p := range c.patterns {
+			if err := c.check(p); err != nil {
+				return fmt.Errorf("%s %q: %w", c.what, p, err)
+			}
+		}
+	}
+	return nil
 }
 
 // readyBranch readies a ticket's worktree for its builder: it holds a

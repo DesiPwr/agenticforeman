@@ -111,6 +111,9 @@ type Run struct {
 	// Hooks are what the run's agents' hooks and MCP servers need on a
 	// worker, as on the conductor.
 	Hooks workerproto.HookSpec
+	// Builder is what the run adds to, and refuses, its builders and QA on
+	// a worker, as on the conductor.
+	Builder workerproto.BuilderSpec
 	// Others are the run's other repos, by owner/name in lower case: a
 	// ticket whose work order names one is granted, reviewed and published
 	// with that repo's part, never this one's.
