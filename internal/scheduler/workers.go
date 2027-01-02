@@ -218,6 +218,9 @@ func (s *Scheduler) buildOnWorker(ctx context.Context, machine string, t tracker
 	s.save(ctx, store.Ticket{Key: t.Key, State: StateBuilding, Branch: sb.Branch, PR: before, Attempts: 1})
 	resume := s.workerResume(ctx, t)
 	pr, err := s.buildThere(ctx, machine, t, c, resume)
+	if h := heldCause(ctx); h != nil && err != nil {
+		return s.heldOnWorker(ctx, machine, t, sb.Branch, before, h)
+	}
 	if errors.Is(err, ErrWorkerRefused) {
 		s.log.Info("a worker refused the ticket, so the conductor builds it", "ticket", t.Key, "machine", machine, "err", err)
 		return result{key: t.Key, t: t, err: err, refusedOn: machine, carried: c}
@@ -253,6 +256,24 @@ func (s *Scheduler) buildOnWorker(ctx context.Context, machine string, t tracker
 	sb = sandbox.Sandbox{Key: t.Key, Branch: cmp.Or(pr.Branch, sb.Branch)}
 	s.save(ctx, store.Ticket{Key: t.Key, State: StateReview, Branch: sb.Branch, PR: pr.Number, Attempts: 1})
 	return result{key: t.Key, t: t, sb: sb, pr: &pr, attempt: 1}
+}
+
+// heldOnWorker holds t, whose build on machine an operator's hold stopped,
+// as heldResult does a conductor build's: recorded past the stop, or the
+// ticket would read building with no build, which neither a hold nor a
+// resume can take. Its person's note stays untaken, as a resumed event after
+// the hold's would read as the hold's end; afm resume writes a newer one.
+func (s *Scheduler) heldOnWorker(ctx context.Context, machine string, t tracker.Ticket, branch string, pr int, h *heldByOperator) result {
+	ctx = context.WithoutCancel(ctx)
+	// The worker may have pushed a branch since the build began.
+	if now, err := s.d.Store.GetTicket(ctx, s.cfg.RunID, t.Key); err == nil {
+		branch, pr = cmp.Or(now.Branch, branch), cmp.Or(now.PR, pr)
+	}
+	why := OperatorHeldWaits(h.By, h.Reason)
+	s.save(ctx, store.Ticket{Key: t.Key, State: StateHeld, Waits: why, Branch: branch, PR: pr, Attempts: 1})
+	s.stopLeases(ctx, t.Key)
+	s.log.Info("held by the operator; its build on a worker stopped", "ticket", t.Key, "machine", machine, "by", h.By)
+	return result{key: t.Key, t: t, held: why}
 }
 
 // continuedOn is the continued event of earlier work c a worker builds on.
