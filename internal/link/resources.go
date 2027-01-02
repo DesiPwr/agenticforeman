@@ -52,8 +52,8 @@ func (s *Server) resources(w http.ResponseWriter, r *http.Request) {
 
 // SendResources sends this machine's resources report to the conductor
 // over the route in use, so the client is a worker's resource sender. A
-// conductor older than the report's platform refuses a field it does not
-// know, so it is sent the report without it.
+// conductor older than a field of the report refuses it by name, so it is
+// sent the report without that field.
 func (c *Client) SendResources(ctx context.Context, r *workerproto.Resources) error {
 	if c.d.Current().Route.Addr == "" {
 		if _, err := c.d.Pick(ctx); err != nil {
@@ -61,10 +61,13 @@ func (c *Client) SendResources(ctx context.Context, r *workerproto.Resources) er
 		}
 	}
 	status, msg, err := c.postResources(ctx, r)
-	if err == nil && r.OS != "" && status == http.StatusBadRequest && strings.Contains(msg, `unknown field "os"`) {
-		older := *r
-		older.OS = ""
-		status, msg, err = c.postResources(ctx, &older)
+	for err == nil && status == http.StatusBadRequest {
+		older, ok := withoutRefused(*r, msg)
+		if !ok {
+			break
+		}
+		r = &older
+		status, msg, err = c.postResources(ctx, r)
 	}
 	if err != nil {
 		return err
@@ -73,6 +76,20 @@ func (c *Client) SendResources(ctx context.Context, r *workerproto.Resources) er
 		return fmt.Errorf("the conductor refused the resources report: %d %s: %s", status, http.StatusText(status), msg)
 	}
 	return nil
+}
+
+// withoutRefused is r without the field an older conductor's refusal names,
+// and false when it names none that r may leave out.
+func withoutRefused(r workerproto.Resources, refusal string) (workerproto.Resources, bool) {
+	switch {
+	case r.OS != "" && strings.Contains(refusal, `unknown field "os"`):
+		r.OS = ""
+	case len(r.Checks) > 0 && strings.Contains(refusal, `unknown field "checks"`):
+		r.Checks = nil
+	default:
+		return r, false
+	}
+	return r, true
 }
 
 // postResources posts r once, and returns the conductor's status and what

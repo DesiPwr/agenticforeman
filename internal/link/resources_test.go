@@ -78,6 +78,61 @@ func TestAnOlderConductorIsSentTheReportWithoutThePlatform(t *testing.T) {
 	}
 }
 
+// A conductor older than several of the report's fields refuses one at a
+// time; the worker leaves each out, and only those.
+func TestAnOlderConductorIsSentTheReportWithoutEachFieldItRefuses(t *testing.T) {
+	for name, refused := range map[string][]string{
+		"older than the checks":                  {"checks"},
+		"older than the platform and the checks": {"os", "checks"},
+	} {
+		c := &refusesFields{fields: refused}
+		r := resourcesOf("ann-mbp")
+		r.OS, r.Checks = "darwin", []workerproto.CheckMemory{{Lease: "k3v9q2xa", MemoryMB: 700}}
+		if err := clientOver(t, c).SendResources(context.Background(), r); err != nil || len(c.posts) != len(refused)+1 {
+			t.Fatalf("%s: err %v after %d posts; want the report taken on post %d", name, err, len(c.posts), len(refused)+1)
+		}
+		if named := strings.Contains(c.posts[len(c.posts)-1], `"os":"darwin"`); named != (len(refused) == 1) {
+			t.Errorf("%s: the report taken names the platform: %v", name, named)
+		}
+		if r.OS != "darwin" || len(r.Checks) != 1 {
+			t.Errorf("%s: the caller's report is now %+v; want it left alone", name, r)
+		}
+	}
+}
+
+// refusesFields answers as a conductor that does not know fields, naming
+// the first a report has, as decoding one does.
+type refusesFields struct {
+	fields []string
+	posts  []string
+}
+
+func (c *refusesFields) RoundTrip(req *http.Request) (*http.Response, error) {
+	raw, err := io.ReadAll(req.Body)
+	if err != nil {
+		return nil, fmt.Errorf("read the report: %w", err)
+	}
+	c.posts = append(c.posts, string(raw))
+	w := httptest.NewRecorder()
+	for _, field := range c.fields {
+		if strings.Contains(string(raw), `"`+field+`":`) {
+			http.Error(w, fmt.Sprintf("read the report: json: unknown field %q", field), http.StatusBadRequest)
+			return w.Result(), nil
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return w.Result(), nil
+}
+
+// clientOver is a worker's client whose requests rt answers.
+func clientOver(t *testing.T, rt http.RoundTripper) *Client {
+	t.Helper()
+	f := startConductor(t, store.MachineOnline)
+	cl := f.client(t, f.worker)
+	cl.http = &http.Client{Transport: rt}
+	return cl
+}
+
 // refusesOS answers as a conductor that refuses, saying why, a report
 // naming a platform, and takes one that names none.
 type refusesOS struct {
@@ -87,10 +142,7 @@ type refusesOS struct {
 
 func (c *refusesOS) client(t *testing.T) *Client {
 	t.Helper()
-	f := startConductor(t, store.MachineOnline)
-	cl := f.client(t, f.worker)
-	cl.http = &http.Client{Transport: c}
-	return cl
+	return clientOver(t, c)
 }
 
 func (c *refusesOS) RoundTrip(req *http.Request) (*http.Response, error) {

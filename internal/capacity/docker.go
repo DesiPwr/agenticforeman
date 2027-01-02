@@ -21,6 +21,8 @@ const DefaultDockerMargin = 512 << 20
 type DockerMemory struct {
 	Total int64
 	Used  int64
+	// Checks are what the running in-stack checks use of Used.
+	Checks []RunningMemory
 }
 
 // DockerReader reads Docker's memory. A run with no stack has none.

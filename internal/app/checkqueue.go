@@ -77,7 +77,7 @@ func runCheckQueue(st *store.Store, r store.Run, storePath string, docker capaci
 	// agent's hub keep one for the same run, sometimes in one process.
 	owner := fmt.Sprintf("%s run %d queue %s", storePath, r.ID, rand.Text()[:8])
 	q := newCheckQueue(st, machine, checkLedgerPath(home, storePath), owner, localRoom(docker), log)
-	return checkAdmitter{q: q, machine: machine, run: r.ID, repo: repoOfTicket(st, r)}
+	return checkAdmitter{q: q, machine: machine, run: r.ID, runRepo: r.Repo, repo: repoOfTicket(st, r)}
 }
 
 // stackDocker reads Docker's memory for the check queue when any of the
@@ -108,7 +108,7 @@ func localRoom(docker capacity.DockerReader) func(context.Context) (capacity.Mac
 		// for good on a failed read would stop the run.
 		if docker != nil {
 			if d, err := docker.ReadDocker(ctx); err == nil {
-				r.DockerFree = max(d.Total-d.Used, 0)
+				r.DockerFree, r.Checks = max(d.Total-d.Used, 0), d.Checks
 			}
 		}
 		last, at = r, time.Now()
@@ -117,16 +117,19 @@ func localRoom(docker capacity.DockerReader) func(context.Context) (capacity.Mac
 }
 
 // checkAdmitter has a sandbox's or run_check's in-stack checks wait in the
-// queue for machine.
+// queue for machine. runRepo is the run's own repo.
 type checkAdmitter struct {
 	q       *capacity.CheckQueue
 	machine string
 	run     int64
+	runRepo string
 	repo    func(ctx context.Context, key string) string
 }
 
 func (a checkAdmitter) AdmitCheck(ctx context.Context, key, name string) (func(context.Context, sandbox.CheckRun), error) {
-	release, err := a.q.Admit(ctx, capacity.CheckAsk{Machine: a.machine, Run: a.run, Repo: a.repo(ctx, key), Key: key, Check: queuedName(name)})
+	repo := a.repo(ctx, key)
+	release, err := a.q.Admit(ctx, capacity.CheckAsk{Machine: a.machine, Run: a.run, Repo: repo, Key: key, Check: queuedName(name),
+		Stack: laneProject(a.run, a.runRepo, repo, key)})
 	if err != nil {
 		return nil, err //nolint:wrapcheck // it names the check and the machine
 	}

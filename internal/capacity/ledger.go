@@ -44,6 +44,7 @@ type LedgerEntry struct {
 	ID         string    `json:"id"`
 	Key        string    `json:"key"`
 	Check      string    `json:"check"`
+	Stack      string    `json:"stack,omitempty"` // none from an older server
 	CoresAvg   float64   `json:"cores_avg"`
 	MemoryPeak int64     `json:"memory_peak"`
 	Measured   bool      `json:"measured"`

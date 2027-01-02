@@ -1,6 +1,7 @@
 package capacity
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -126,7 +127,7 @@ func TestFiguresFromAReport(t *testing.T) {
 	want := Figures{CPUs: 8, FreeMemory: 8 * gib, Load: 1, CPUIdle: 70, OwnerCPU: 50, Docker: &DockerMemory{Total: 8 * gib, Used: gib},
 		Usage: 0.2, Weekly: 0.4, Busy: 1}
 	if f.CPUs != want.CPUs || f.FreeMemory != want.FreeMemory || f.Load != want.Load || f.CPUIdle != want.CPUIdle ||
-		f.OwnerCPU != want.OwnerCPU || *f.Docker != *want.Docker || f.Usage != want.Usage || f.Weekly != want.Weekly ||
+		f.OwnerCPU != want.OwnerCPU || !reflect.DeepEqual(f.Docker, want.Docker) || f.Usage != want.Usage || f.Weekly != want.Weekly ||
 		f.Busy != want.Busy || f.DiskLow != "" {
 		t.Errorf("FiguresFrom = %+v; want %+v", f, want)
 	}

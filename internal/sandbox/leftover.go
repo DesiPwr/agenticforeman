@@ -17,6 +17,27 @@ import (
 // are never taken for leftovers.
 const ownerLabel = "afm.check.owner"
 
+// checkContainer names the container of a check started at start in a
+// stack's Compose project.
+func checkContainer(project string, start time.Time) string {
+	return project + checkInfix + strconv.FormatInt(start.UnixNano(), 10)
+}
+
+const checkInfix = "-" + checkService + "-"
+
+// CheckProject is the Compose project an in-stack check's container runs
+// in, from the container's name, and false for any other container.
+func CheckProject(container string) (string, bool) {
+	i := strings.LastIndex(container, checkInfix)
+	if i <= 0 {
+		return "", false
+	}
+	if _, err := strconv.ParseInt(container[i+len(checkInfix):], 10, 64); err != nil {
+		return "", false
+	}
+	return container[:i], true
+}
+
 // removeWait bounds removing one check's container, which runs after the
 // check's own context ended.
 const removeWait = 30 * time.Second

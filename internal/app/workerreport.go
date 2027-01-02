@@ -12,6 +12,7 @@ import (
 	"github.com/DesiPwr/agenticforeman/internal/capacity"
 	"github.com/DesiPwr/agenticforeman/internal/disk"
 	"github.com/DesiPwr/agenticforeman/internal/resources"
+	"github.com/DesiPwr/agenticforeman/internal/worker"
 	"github.com/DesiPwr/agenticforeman/internal/workerproto"
 )
 
@@ -131,6 +132,7 @@ func (w workerReading) read(ctx context.Context, machine string) (*workerproto.R
 	}
 	if d, err := w.docker(ctx); err == nil {
 		r.DockerLimitMB, r.DockerUsedMB = int(d.TotalBytes>>20), int(d.UsedBytes>>20)
+		r.Checks = leasedChecks(d)
 	}
 	if s, err := w.disk(ctx); err == nil {
 		r.DiskFreeMB = int(s.HostFree >> 20)
@@ -150,6 +152,19 @@ func (w workerReading) read(ctx context.Context, machine string) (*workerproto.R
 	}
 	r.Affordable = workerLimits(r.OS, r.CPUs, w.peak.see(largest)).Afford(capacity.FiguresFrom(r, disk.Limits{})).Total
 	return r, nil
+}
+
+// leasedChecks are the in-stack checks in d that run under a lease, this
+// worker's work for a conductor. Any other afm's on the machine are left
+// out, as they are not the conductor's.
+func leasedChecks(d resources.DockerMemory) []workerproto.CheckMemory {
+	var out []workerproto.CheckMemory
+	for _, c := range checksIn(d) {
+		if tag, ok := worker.LeaseTagOf(c.Stack); ok {
+			out = append(out, workerproto.CheckMemory{Lease: tag, MemoryMB: int(c.Used >> 20)})
+		}
+	}
+	return out
 }
 
 // shares fills r's agents, stacks and plan usage, and returns the CPU afm

@@ -14,6 +14,7 @@ func fullResources() *Resources {
 		DiskFreeMB: 90000, DockerDiskFreeMB: 40000, DockerLimitMB: 8192, DockerUsedMB: 2048,
 		Agents: []Share{{Name: "builder-1", CPUPercent: 40, MemoryMB: 300}},
 		Stacks: []Share{{Name: "DEV-1", CPUPercent: 80, MemoryMB: 900}},
+		Checks: []CheckMemory{{Lease: "k3v9q2xa", MemoryMB: 700}},
 		Power:  PowerBattery, BatteryPercent: 64, WokeAt: at.Add(-10 * time.Minute),
 		OwnerCPUPercent: 120, Usage: 0.3, WeeklyUsage: 0.5, SlotsBusy: 1, RoundTripMS: 14, Affordable: 4,
 	}
@@ -28,25 +29,25 @@ func TestResourcesRoundTrips(t *testing.T) {
 	}
 }
 
-// a report from a worker older than the platform field still reads, its
-// platform unknown.
-func TestResourcesWithoutAPlatformDecode(t *testing.T) {
+// a report from a worker older than the platform and checks fields still
+// reads, its platform and its checks unknown.
+func TestResourcesFromAnOlderWorkerDecode(t *testing.T) {
 	t.Parallel()
 	r := fullResources()
-	r.OS = ""
+	r.OS, r.Checks = "", nil
 	raw, err := Encode(r)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(raw), `"os"`) {
-		t.Fatalf("encoded %s; want no os field, as an older worker sends", raw)
+	if strings.Contains(string(raw), `"os"`) || strings.Contains(string(raw), `"checks"`) {
+		t.Fatalf("encoded %s; want no os or checks field, as an older worker sends", raw)
 	}
 	m, err := Decode(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := m.(*Resources); !ok || got.OS != "" || got.CPUs != 8 {
-		t.Errorf("decoded %+v; want the report with no platform", m)
+	if got, ok := m.(*Resources); !ok || got.OS != "" || got.Checks != nil || got.CPUs != 8 {
+		t.Errorf("decoded %+v; want the report with no platform or checks", m)
 	}
 }
 
@@ -73,7 +74,7 @@ func TestResourcesSchemaIsFixed(t *testing.T) {
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"affordable", "agents", "at", "battery_percent", "cpu_idle", "cpus", "disk_free_mb", "docker_disk_free_mb",
+	want := []string{"affordable", "agents", "at", "battery_percent", "checks", "cpu_idle", "cpus", "disk_free_mb", "docker_disk_free_mb",
 		"docker_limit_mb", "docker_used_mb", "load", "machine", "memory_free_mb", "memory_total_mb", "os", "owner_cpu_percent",
 		"power", "round_trip_ms", "slots_busy", "stacks", "usage", "weekly_usage", "woke_at"}
 	got := make([]string, 0, len(fields))
