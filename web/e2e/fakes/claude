@@ -101,7 +101,11 @@ if (args.includes("--version")) {
 }
 if (args[0] === "-p" && args[1] === "/usage") {
   record("");
-  console.log("Current week (all models): 12% used · resets Jan 1 at 8am");
+  // Always days ahead: afm drops a figure whose week has reset, so a fixed
+  // date fails the suite once it passes.
+  const resets = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
+  const month = resets.toLocaleString("en-US", { month: "short" });
+  console.log(`Current week (all models): 12% used · resets ${month} ${resets.getDate()} at 8am`);
   process.exit(0);
 }
 
