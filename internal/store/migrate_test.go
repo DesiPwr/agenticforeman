@@ -96,6 +96,7 @@ var appliedMigrations = []string{
 	"7c79d1a8cb3503c04db786346bea03885eda64605e65ba95408904462285c9df",
 	"bf6a54e8c2840ff3c5cedbe825271081ed4d4361237a23efee74297f862a81e5",
 	"5995cd2b7c70df90fd94ae85748b830dc131d3c706d3af3a82b54efb022e52d4",
+	"fca9a9543a899db4c05c56b7cf4998933c1ecc8292f6b259ead6d3f56d5ffa92",
 }
 
 func TestAppliedMigrationsAreNeverEdited(t *testing.T) {

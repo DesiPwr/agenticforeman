@@ -1149,6 +1149,18 @@ var migrations = []string{
 		created_at TEXT NOT NULL,
 		PRIMARY KEY (ticket_key, pr)
 	);`,
+	// 84: a stack peak for each ticket stack measured, not one a repo, so an
+	// unusual one is forgotten once newer stacks are measured. The peaks kept
+	// so far are dropped: each was the largest ever seen, which says nothing
+	// of a usual stack, and the stacks running are measured at the next sample.
+	`DROP TABLE stack_peaks;
+	CREATE TABLE stack_peaks (
+		repo        TEXT NOT NULL,
+		stack       TEXT NOT NULL,
+		peak_bytes  INTEGER NOT NULL,
+		measured_at TEXT NOT NULL,
+		PRIMARY KEY (repo, stack)
+	);`,
 }
 
 // migrate brings the schema up to date. Several afm processes may open one

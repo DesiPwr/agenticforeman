@@ -262,7 +262,7 @@ func TestTheServerIsAWorkersSource(t *testing.T) {
 	if _, err := f.st.AppendEvent(ctx, store.Event{RunID: f.run.ID, Kind: resources.EventSampled, Subject: "run", Body: string(body)}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.st.RecordStackPeak(ctx, "o/r", 3*gib); err != nil {
+	if err := f.st.RecordStackPeak(ctx, "o/r", "one", 3*gib); err != nil {
 		t.Fatal(err)
 	}
 	f.b.planUsage.Reading() // starts the server's plan read
