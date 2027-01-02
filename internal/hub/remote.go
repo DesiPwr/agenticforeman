@@ -1,7 +1,6 @@
 package hub
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -36,36 +35,27 @@ type Send func(ctx context.Context, line []byte) ([]byte, error)
 // Forward serves the hub's tools on a worker: it reads MCP requests from r
 // and writes the conductor's answer to each to w, unchanged, until r ends
 // or ctx is done. A request the conductor would not answer, as for a lease
-// taken back, gets a JSON-RPC error saying why.
+// taken back, gets a JSON-RPC error saying why, and one the client cancelled
+// gets no answer.
 func Forward(ctx context.Context, r io.Reader, w io.Writer, send Send) error {
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 0, 64<<10), maxLine)
-	for sc.Scan() {
-		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("hub: %w", err)
-		}
-		line := sc.Bytes()
-		if len(line) == 0 {
-			continue
-		}
+	return eachLine(ctx, r, func(ctx context.Context, line []byte) error {
 		out, err := send(ctx, line)
+		if cancelled(ctx) {
+			return nil
+		}
 		if err != nil {
-			out, err = refusedLine(line, err)
-			if err != nil {
+			if out, err = refusedLine(line, err); err != nil {
 				return err
 			}
 		}
 		if out == nil {
-			continue
+			return nil
 		}
 		if _, err := w.Write(append(out, '\n')); err != nil {
 			return fmt.Errorf("hub: write response: %w", err)
 		}
-	}
-	if err := sc.Err(); err != nil {
-		return fmt.Errorf("hub: read request: %w", err)
-	}
-	return nil
+		return nil
+	})
 }
 
 // Local answers one tool on the worker itself, given its arguments.

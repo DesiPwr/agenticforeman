@@ -1,7 +1,6 @@
 package hub
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -49,30 +48,20 @@ type rpcError struct {
 }
 
 // Serve reads requests from r and writes responses to w until r ends or ctx
-// is done. Notifications get no response.
+// is done. Notifications get no response, nor does a request the client
+// cancelled.
 func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 0, 64<<10), maxLine)
 	enc := json.NewEncoder(w)
-	for sc.Scan() {
-		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("hub: %w", err)
-		}
-		if len(sc.Bytes()) == 0 {
-			continue
-		}
-		resp, ok := s.handle(ctx, sc.Bytes())
-		if !ok {
-			continue
+	return eachLine(ctx, r, func(ctx context.Context, line []byte) error {
+		resp, ok := s.handle(ctx, line)
+		if !ok || cancelled(ctx) {
+			return nil
 		}
 		if err := enc.Encode(resp); err != nil {
 			return fmt.Errorf("hub: write response: %w", err)
 		}
-	}
-	if err := sc.Err(); err != nil {
-		return fmt.Errorf("hub: read request: %w", err)
-	}
-	return nil
+		return nil
+	})
 }
 
 // handle answers one line, and reports false for a notification, which
