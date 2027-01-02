@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/DesiPwr/agenticforeman/internal/store"
+	"github.com/DesiPwr/agenticforeman/internal/tracker"
 )
 
 // askHold records an operator's afm hold of key, as the server does.
@@ -96,6 +98,39 @@ func TestHoldingABuildingTicketStopsItsBuilder(t *testing.T) {
 	wantNoNotes(t, r, "DEV-1")
 	if said := r.saidAll(t, "DEV-1"); !strings.Contains(said, "wrong approach") {
 		t.Errorf("DEV-1's timeline = %q, want who held it and why", said)
+	}
+}
+
+// A build on a worker is held as a conductor build is: the ticket read
+// building for ever, with no build a hold or a resume could take.
+func TestHoldingATicketBuildingOnAWorkerHoldsIt(t *testing.T) {
+	t.Parallel()
+	r, w := workerRig(t, 1, map[string]int{"ann-mbp": 1})
+	pin(t, r, "DEV-1", "ann-mbp")
+	s := r.scheduler(t, 1)
+	l := newLoop()
+	l.results = make(chan result, 1)
+	l.inflight["DEV-1"] = true
+	s.launch(context.Background(), l, tracker.Ticket{Key: "DEV-1"}, "ann-mbp")
+	workerStarted(t, w)
+
+	s.takeHold(context.Background(), l, "DEV-1", HoldAsked{By: "naresh", Reason: "wrong approach", Asked: 1})
+	var res result
+	select {
+	case res = <-l.results:
+	case <-time.After(waitLimit):
+		t.Fatal("the hold did not stop the build on the worker")
+	}
+	s.collect(context.Background(), l, res)
+
+	if res.held == "" {
+		t.Errorf("result = %+v; want it held", res)
+	}
+	if tk := r.ticket(t, "DEV-1"); !OperatorHeld(tk) || !strings.Contains(tk.Waits, "wrong approach") {
+		t.Errorf("DEV-1 = %q, waits %q; want held by naresh", tk.State, tk.Waits)
+	}
+	if l.inflight["DEV-1"] {
+		t.Error("DEV-1 still counts as building")
 	}
 }
 
