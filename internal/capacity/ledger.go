@@ -55,11 +55,11 @@ type LedgerEntry struct {
 	Seen       time.Time `json:"seen,omitzero"`
 }
 
-// before says whether e starts before o: a ticket with an open pull request
-// first, then the build order, then the one waiting longest, then by name
-// so every queue agrees.
-func (e LedgerEntry) before(o LedgerEntry) bool {
-	c := cmp.Or(Rank{OpenPR: e.OpenPR, Order: e.Order}.compare(Rank{OpenPR: o.OpenPR, Order: o.Order}),
+// before uses the same age and rank priority as the local queue, then
+// the waiting time and identity so every queue agrees on ties.
+func (e LedgerEntry) before(o LedgerEntry, now time.Time) bool {
+	c := cmp.Or(compareWaiting(now, Rank{OpenPR: e.OpenPR, Order: e.Order}, e.Since,
+		Rank{OpenPR: o.OpenPR, Order: o.Order}, o.Since),
 		e.Since.Compare(o.Since), cmp.Compare(e.Owner, o.Owner), cmp.Compare(e.PID, o.PID), cmp.Compare(e.ID, o.ID))
 	return c < 0
 }

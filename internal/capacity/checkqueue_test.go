@@ -212,6 +212,121 @@ func TestCheckQueueStartsWaitingChecksInPriorityOrder(t *testing.T) {
 	mustTry(t, q, ask("five", "conductor", "DEV-5", "make test"), true)
 }
 
+func TestCheckQueueAgesWaitingChecks(t *testing.T) {
+	t.Parallel()
+	for _, scope := range []string{"local", "shared"} {
+		for _, tc := range []struct {
+			name     string
+			wait     time.Duration
+			newDelay time.Duration
+			oldFirst bool
+		}{
+			{"before threshold", 10*time.Minute - time.Nanosecond, time.Minute, false},
+			{"at threshold", 10 * time.Minute, time.Minute, true},
+			{"both aged", 11 * time.Minute, time.Minute, true},
+			{"equal age", 10 * time.Minute, 0, true},
+		} {
+			t.Run(scope+"/"+tc.name, func(t *testing.T) {
+				testAgedCheckOrder(t, scope == "shared", tc.wait, tc.newDelay, tc.oldFirst)
+			})
+		}
+	}
+}
+
+func testAgedCheckOrder(t *testing.T, shared bool, wait, newDelay time.Duration, oldFirst bool) {
+	t.Helper()
+	ctx := context.Background()
+	r := newRig()
+	r.rooms["mac"] = MachineRoom{Cores: 8, DockerFree: 32 << 30}
+	r.uses["acme/pipes make test"] = CheckUse{CoresAvg: 4, MemoryPeak: 1 << 30}
+	r.ranks["DEV-9"] = Rank{Order: 9}
+	r.ranks["DEV-1"] = Rank{OpenPR: true, Order: 1}
+	oldQueue := r.queue("mac", nil)
+	newQueue := oldQueue
+	if shared {
+		path := filepath.Join(t.TempDir(), "checks.json")
+		oldQueue = r.queue("mac", &Ledger{Path: path, Owner: "a-old"})
+		newQueue = r.queue("mac", &Ledger{Path: path, Owner: "b-new"})
+	}
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	now := start
+	oldQueue.cfg.Now = func() time.Time { return now }
+	newQueue.cfg.Now = oldQueue.cfg.Now
+	old := ask("old", "mac", "DEV-9", "make test")
+	newer := ask("new", "mac", "DEV-1", "make test")
+	mustTry(t, oldQueue, ask("gate", "mac", "DEV-0", "make test"), true)
+	mustTry(t, oldQueue, old, false)
+	now = start.Add(newDelay)
+	mustTry(t, newQueue, newer, false)
+	now = start.Add(wait)
+	if oldFirst {
+		if why := mustTry(t, oldQueue, old, false); !strings.Contains(why, "cores") {
+			t.Errorf("aged check waits for capacity, not rank: %s", why)
+		}
+	}
+	oldQueue.Done(ctx, "gate", CheckUse{})
+	if oldFirst {
+		mustTry(t, newQueue, newer, false)
+		mustTry(t, oldQueue, old, true)
+		oldQueue.Done(ctx, old.ID, CheckUse{})
+		mustTry(t, newQueue, newer, true)
+		return
+	}
+	mustTry(t, oldQueue, old, false)
+	mustTry(t, newQueue, newer, true)
+	newQueue.Done(ctx, newer.ID, CheckUse{})
+	mustTry(t, oldQueue, old, true)
+}
+
+func TestCheckQueueAgesPollingWorkerButNotAnAbandonedAsk(t *testing.T) {
+	t.Parallel()
+	r := newRig()
+	r.rooms["worker"] = MachineRoom{Cores: 8, DockerFree: 32 << 30}
+	r.uses["acme/pipes make test"] = CheckUse{CoresAvg: 4, MemoryPeak: 1 << 30}
+	r.ranks["DEV-1"] = Rank{OpenPR: true, Order: 1}
+	r.ranks["DEV-2"] = Rank{Order: 2}
+	r.ranks["DEV-9"] = Rank{Order: 9}
+	q := r.queue("conductor", nil)
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	q.cfg.Now = func() time.Time { return now }
+	ctx := context.Background()
+	polling := ask("polling", "worker", "DEV-9", "make test")
+	newer := ask("new", "worker", "DEV-1", "make test")
+	mustTry(t, q, ask("gate", "worker", "DEV-0", "make test"), true)
+	mustTry(t, q, ask("abandoned", "worker", "DEV-2", "make test"), false)
+	mustTry(t, q, polling, false)
+	for range 10 {
+		now = now.Add(time.Minute)
+		mustTry(t, q, polling, false)
+	}
+	mustTry(t, q, newer, false)
+	q.Done(ctx, "gate", CheckUse{})
+	mustTry(t, q, newer, false)
+	mustTry(t, q, polling, true)
+	q.Done(ctx, polling.ID, CheckUse{})
+	mustTry(t, q, newer, true)
+}
+
+func TestCheckQueueDoesNotAgeUnknownLedgerTimes(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	for _, since := range []time.Time{{}, now.Add(time.Minute)} {
+		path := filepath.Join(t.TempDir(), "checks.json")
+		other := &Ledger{Path: path, Owner: "other"}
+		ctx := context.Background()
+		if err := other.Turn(ctx, LedgerEntry{ID: "missing", Key: "DEV-9", Check: "make test", Order: 9, Since: since},
+			func(_, _ []LedgerEntry) bool { return false }); err != nil {
+			t.Fatal(err)
+		}
+		r := newRig()
+		r.rooms["mac"] = MachineRoom{Cores: 8, DockerFree: 32 << 30}
+		r.ranks["DEV-1"] = Rank{OpenPR: true, Order: 1}
+		q := r.queue("mac", &Ledger{Path: path, Owner: "here"})
+		q.cfg.Now = func() time.Time { return now }
+		mustTry(t, q, ask("new", "mac", "DEV-1", "make test"), true)
+	}
+}
+
 // Admit blocks until the check is admitted, saying on its ticket that it
 // waits for room and clearing that once it starts; the release records
 // what the check measured.
