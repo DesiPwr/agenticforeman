@@ -40,7 +40,7 @@ type Send func(ctx context.Context, line []byte) ([]byte, error)
 func Forward(ctx context.Context, r io.Reader, w io.Writer, send Send) error {
 	return eachLine(ctx, r, func(ctx context.Context, line []byte) error {
 		out, err := send(ctx, line)
-		if ctx.Err() != nil {
+		if cancelled(ctx) {
 			return nil
 		}
 		if err != nil {

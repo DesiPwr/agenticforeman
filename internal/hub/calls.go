@@ -155,3 +155,7 @@ func (q *callQueue) wake() {
 	default:
 	}
 }
+
+// cancelled reports whether ctx is done, as a call's is once the client
+// stopped waiting for it.
+func cancelled(ctx context.Context) bool { return ctx.Err() != nil }

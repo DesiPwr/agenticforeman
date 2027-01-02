@@ -54,7 +54,7 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 	enc := json.NewEncoder(w)
 	return eachLine(ctx, r, func(ctx context.Context, line []byte) error {
 		resp, ok := s.handle(ctx, line)
-		if !ok || ctx.Err() != nil {
+		if !ok || cancelled(ctx) {
 			return nil
 		}
 		if err := enc.Encode(resp); err != nil {
