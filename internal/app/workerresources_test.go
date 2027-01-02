@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/DesiPwr/agenticforeman/internal/api"
+	"github.com/DesiPwr/agenticforeman/internal/capacity"
 	"github.com/DesiPwr/agenticforeman/internal/cli"
 	"github.com/DesiPwr/agenticforeman/internal/plan"
 	"github.com/DesiPwr/agenticforeman/internal/store"
@@ -139,6 +140,44 @@ func TestALowOrBusyWorkerIsHeld(t *testing.T) {
 	}
 	if row := workerRow(t, f.b, "busy"); !strings.Contains(row.Held, "load average") {
 		t.Errorf("busy worker held %q; want the load", row.Held)
+	}
+}
+
+// A worker is held by its own platform, whatever the conductor's: a macOS
+// one by the CPU idle floor, as a macOS conductor is, a Linux one by the
+// load cap, and one whose report names no platform (an older afm's) by the
+// load cap too. Its row and placement agree.
+func TestAWorkerIsHeldByItsOwnPlatform(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, goos string
+		load, idle float64
+		held       string // "" takes work
+	}{
+		{"macOS, high load and idle CPU", "darwin", 17, 84, ""},
+		{"macOS, idle at the floor", "darwin", 17, capacity.DefaultDarwinIdleFloor, ""},
+		{"macOS, low load and busy CPU", "darwin", 1, 10, "CPU idle 10% is under the floor of 25%"},
+		{"macOS, CPU idle not read", "darwin", 17, capacity.Unknown, "load average 17.00 is at or over the cap of 8.00"},
+		{"Linux, high load and idle CPU", "linux", 17, 84, "load average 17.00 is at or over the cap of 8.00"},
+		{"Linux, low load and busy CPU", "linux", 1, 10, ""},
+		{"no platform, high load and idle CPU", "", 17, 84, "load average 17.00 is at or over the cap of 8.00"},
+		{"no platform, low load and busy CPU", "", 1, 10, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newBackendFixture(t)
+			m := machineIn(t, f.st, "ann-mbp", store.MachineOnline, 3)
+			r := calmReport("ann-mbp", reportAt, 3)
+			r.OS, r.Load, r.CPUIdle = tt.goos, tt.load, tt.idle
+			report(t, f.b, r)
+			row := workerRow(t, f.b, "ann-mbp")
+			if (tt.held == "") != (row.Held == "") || !strings.Contains(row.Held, tt.held) {
+				t.Errorf("row held %q; want %q", row.Held, tt.held)
+			}
+			if c := workerCandidate(m, row.Latest, "acme/api", reportAt); c.Held != row.Held || c.FreeSlots != 3 {
+				t.Errorf("candidate held %q with %d free slots; want %q, as its row, and 3", c.Held, c.FreeSlots, row.Held)
+			}
+		})
 	}
 }
 

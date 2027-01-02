@@ -10,7 +10,7 @@ import (
 
 func fullResources() *Resources {
 	return &Resources{
-		Machine: "ann-mbp", At: at, CPUs: 8, Load: 2.5, CPUIdle: 61, MemoryTotalMB: 16384, MemoryFreeMB: 6144,
+		Machine: "ann-mbp", At: at, OS: "darwin", CPUs: 8, Load: 2.5, CPUIdle: 61, MemoryTotalMB: 16384, MemoryFreeMB: 6144,
 		DiskFreeMB: 90000, DockerDiskFreeMB: 40000, DockerLimitMB: 8192, DockerUsedMB: 2048,
 		Agents: []Share{{Name: "builder-1", CPUPercent: 40, MemoryMB: 300}},
 		Stacks: []Share{{Name: "DEV-1", CPUPercent: 80, MemoryMB: 900}},
@@ -25,6 +25,28 @@ func TestResourcesRoundTrips(t *testing.T) {
 	roundTrip(t, fullResources())
 	if Versions[KindResources] != 1 {
 		t.Errorf("resources is at version %d; want 1", Versions[KindResources])
+	}
+}
+
+// a report from a worker older than the platform field still reads, its
+// platform unknown.
+func TestResourcesWithoutAPlatformDecode(t *testing.T) {
+	t.Parallel()
+	r := fullResources()
+	r.OS = ""
+	raw, err := Encode(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), `"os"`) {
+		t.Fatalf("encoded %s; want no os field, as an older worker sends", raw)
+	}
+	m, err := Decode(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := m.(*Resources); !ok || got.OS != "" || got.CPUs != 8 {
+		t.Errorf("decoded %+v; want the report with no platform", m)
 	}
 }
 
@@ -52,7 +74,7 @@ func TestResourcesSchemaIsFixed(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"affordable", "agents", "at", "battery_percent", "cpu_idle", "cpus", "disk_free_mb", "docker_disk_free_mb",
-		"docker_limit_mb", "docker_used_mb", "load", "machine", "memory_free_mb", "memory_total_mb", "owner_cpu_percent",
+		"docker_limit_mb", "docker_used_mb", "load", "machine", "memory_free_mb", "memory_total_mb", "os", "owner_cpu_percent",
 		"power", "round_trip_ms", "slots_busy", "stacks", "usage", "weekly_usage", "woke_at"}
 	got := make([]string, 0, len(fields))
 	for k := range fields {

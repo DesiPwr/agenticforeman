@@ -28,22 +28,26 @@ const (
 )
 
 // workerLimits are the limits a worker's figures are held to: afm's own
-// machine's defaults, for its CPUs, with each stack planned at its largest
-// measured stack when that is larger, as the conductor plans its own.
-func workerLimits(cpus int, stackPeak int64) capacity.Limits {
+// machine's defaults, for its CPUs and its platform goos, with each stack
+// planned at its largest measured stack when that is larger, as the
+// conductor plans its own. An unknown goos ("") has no CPU idle floor, so
+// the load cap holds.
+func workerLimits(goos string, cpus int, stackPeak int64) capacity.Limits {
 	l := capacity.Limits{}.WithDefaults(max(cpus, 1))
+	l.CPUIdleFloor, _ = capacity.IdleFloor(goos, 0, false, 0)
 	l.StackMemory = max(l.StackMemory, stackPeak)
 	return l
 }
 
 // reportedLimits are the limits a worker's report is held to on the
-// conductor, its largest stack in the report standing for its peak.
+// conductor, by the worker's platform and not the conductor's, its largest
+// stack in the report standing for its peak.
 func reportedLimits(r *workerproto.Resources) capacity.Limits {
 	largest := 0
 	for _, s := range r.Stacks {
 		largest = max(largest, s.MemoryMB)
 	}
-	return workerLimits(r.CPUs, int64(largest)<<20)
+	return workerLimits(r.OS, r.CPUs, int64(largest)<<20)
 }
 
 // reporting says whether a machine in state may report: one a person
