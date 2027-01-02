@@ -53,7 +53,7 @@ const (
 // message's fields raises its version here.
 var Versions = map[Kind]int{
 	KindJoinRequest: 1, KindApproval: 1, KindHello: 1, KindHeartbeat: 1, KindFigures: 1, KindWorkRequest: 3,
-	KindWorkGrant: 2, KindEventReport: 2, KindResult: 1, KindLeaseRevoked: 1, KindDrop: 1,
+	KindWorkGrant: 3, KindEventReport: 2, KindResult: 1, KindLeaseRevoked: 1, KindDrop: 1,
 	KindCheckInAnswer: 1, KindGoingAway: 1, KindSelfTest: 1, KindPublish: 1,
 	KindResources: 1, KindHubCall: 1, KindPushRequest: 1, KindHookCall: 1,
 	KindCheckAdmit: 1, KindCheckAdmitAnswer: 1, KindCheckDone: 1,

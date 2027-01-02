@@ -41,6 +41,8 @@ type job struct {
 	// mgr and sb are the ticket's sandbox when its repo has a stack.
 	mgr *sandbox.Manager
 	sb  sandbox.Sandbox
+	// argsErr is why this machine will not run the grant's agents.
+	argsErr error
 
 	mu   sync.Mutex
 	lost error // set once the conductor refused the lease
@@ -78,7 +80,7 @@ func (w *Worker) work(ctx context.Context, g workerproto.WorkGrant) (workerproto
 	j.remote = remoteStore{c: w.c, lease: g.Lease, ticket: g.Ticket.Key, lost: lost}
 	j.a = &agents{rt: w.cfg.Runtime, c: w.c, g: g, hub: w.cfg.Hub, hooks: w.cfg.Hooks, erred: lost}
 	if w.cfg.Args != nil {
-		j.a.args = w.cfg.Args(g)
+		j.a.args, j.argsErr = w.cfg.Args(g)
 	}
 	log := w.log.With("ticket", g.Ticket.Key, "task", g.Task)
 	log.Info("granted a ticket")
@@ -141,6 +143,9 @@ func (j *job) failed(err error) workerproto.Result {
 // do does the grant's task and says how it ended.
 func (j *job) do(ctx context.Context) workerproto.Result {
 	defer j.teardown(ctx)
+	if j.argsErr != nil {
+		return workerproto.Result{Outcome: workerproto.OutcomeRefused, Why: j.argsErr.Error()}
+	}
 	if why := j.stackRefusal(ctx); why != "" {
 		return workerproto.Result{Outcome: workerproto.OutcomeRefused, Why: why}
 	}

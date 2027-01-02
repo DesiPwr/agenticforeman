@@ -69,6 +69,7 @@ func runBuildWorker(ctx context.Context, o cli.WorkerRunOptions, rt runtime.Runt
 		Machine: o.Name, Conductor: o.Conductor, Client: worker.NewClient(o.Conductor, o.Name, cred, nil), Home: o.Home,
 		Slots: o.Slots, Repos: o.Repos, Connectors: o.Connectors, Poll: o.Poll, Pack: o.Pack, Runtime: rt,
 		Hub: networkHub(afm, o.Conductor, o.Name, tokenFile), Hooks: networkHooks(afm, o.Conductor, o.Name, getenv, home, log),
+		Args:       workerAgentArgs,
 		Background: bg, Log: log,
 	})
 	if errors.Is(err, worker.ErrRefused) {

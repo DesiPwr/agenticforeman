@@ -58,19 +58,19 @@ func readBuild(t table) (Build, error) {
 		return Build{}, r.err
 	}
 	for _, tool := range tools {
-		if err := checkBuilderTool(tool); err != nil {
+		if err := CheckBuilderTool(tool); err != nil {
 			return Build{}, fmt.Errorf("[build] %w", err)
 		}
 	}
 	return Build{BuilderTools: tools}, nil
 }
 
-// checkBuilderTool refuses a tool a builder may not be given: anything but
+// CheckBuilderTool refuses a tool a builder may not be given: anything but
 // one MCP tool named in full or one Bash pattern, an MCP tool whose name
 // says it writes, and a pattern that could write, run git or run any
 // command. A builder already edits files, so what this keeps out is a
 // second way to change the world outside its worktree.
-func checkBuilderTool(tool string) error {
+func CheckBuilderTool(tool string) error {
 	t := strings.TrimSpace(tool)
 	switch {
 	case t == "":

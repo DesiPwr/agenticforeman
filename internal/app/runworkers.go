@@ -116,6 +116,7 @@ func workerRun(ctx context.Context, o cli.RunOptions, p pack.Pack, runID int64, 
 		Checks:    checks, ReviewConnectors: connectors,
 		Gate:        workerproto.GateSpec{MaxRounds: o.ReviewRounds, CheckTimeout: o.CheckTimeout},
 		CommitShape: shapes.CommitShape(), CommitTemplate: shapes.Commit, Stack: stack, Hooks: workerHooks(o),
+		Builder: builderSpec(o),
 	}, nil
 }
 
@@ -248,4 +249,20 @@ func remoteURL(ctx context.Context, dir, remote string) (string, error) {
 		return "", fmt.Errorf("read the address of remote %q in %s, which workers push to: %w", remote, dir, err)
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// builderSpec is what o's builders and QA are allowed and refused beyond
+// afm's own, as the conductor's builderArgs gives its own.
+func builderSpec(o cli.RunOptions) workerproto.BuilderSpec {
+	return workerproto.BuilderSpec{Allow: o.BuilderAllow, Tools: o.BuilderTools, Deny: o.BuilderDeny}
+}
+
+// builderSpecs are the builderSpec of the run's repo and of each other
+// one, by owner/name in lower case.
+func builderSpecs(o cli.RunOptions, lanes []cli.RunOptions) map[string]workerproto.BuilderSpec {
+	out := map[string]workerproto.BuilderSpec{strings.ToLower(o.GitHubRepo): builderSpec(o)}
+	for _, lo := range lanes {
+		out[strings.ToLower(lo.GitHubRepo)] = builderSpec(withRunSettings(o, lo))
+	}
+	return out
 }

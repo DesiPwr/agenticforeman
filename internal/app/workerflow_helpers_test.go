@@ -116,12 +116,19 @@ func (f *flow) startWorker(ctx context.Context, machine string, rt runtime.Runti
 
 // forRun sets the run's workers, its reviews needing the connectors named.
 func (f *flow) forRun(reviewConnectors ...string) {
-	f.rw = f.b.desk().ForRun(conductor.Run{ID: f.run.ID, Repo: "acme/web", Remote: f.remote, Base: "main",
-		Branch:           func(t tracker.Ticket) string { return "afm/" + strings.ToLower(t.Key) },
-		Brief:            func(t tracker.Ticket) string { return "Build " + t.Key + "." },
-		Checks:           []workerproto.CheckSpec{{Name: "make test", Command: "test -f widgets.txt"}},
-		ReviewConnectors: reviewConnectors,
-		Gate:             workerproto.GateSpec{MaxRounds: 1, CheckTimeout: time.Minute}})
+	r := flowRun(f, workerproto.BuilderSpec{})
+	r.ReviewConnectors = reviewConnectors
+	f.rw = f.b.desk().ForRun(r)
+}
+
+// flowRun is the run's part in worker builds, its builders given spec.
+func flowRun(f *flow, spec workerproto.BuilderSpec) conductor.Run {
+	return conductor.Run{ID: f.run.ID, Repo: "acme/web", Remote: f.remote, Base: "main",
+		Branch:  func(t tracker.Ticket) string { return "afm/" + strings.ToLower(t.Key) },
+		Brief:   func(t tracker.Ticket) string { return "Build " + t.Key + "." },
+		Checks:  []workerproto.CheckSpec{{Name: "make test", Command: "test -f widgets.txt"}},
+		Gate:    workerproto.GateSpec{MaxRounds: 1, CheckTimeout: time.Minute},
+		Builder: spec}
 }
 
 type flowBuilt struct {

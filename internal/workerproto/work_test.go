@@ -70,3 +70,14 @@ func TestTheWorkRequestIDRaisedItsVersion(t *testing.T) {
 		t.Errorf("Decode(work_request v2) err = %v; want refused naming version 2", err)
 	}
 }
+
+// The grant's builder commands were added, so a machine on either side of
+// them refuses the other's grant by its version rather than dropping or
+// misreading what it may not run.
+func TestTheBuilderSpecRaisedTheGrantsVersion(t *testing.T) {
+	t.Parallel()
+	_, err := Decode([]byte(`{"kind":"work_grant","version":2,"body":{"lease":"L1"}}`))
+	if err == nil || !strings.Contains(err.Error(), "version 2") {
+		t.Errorf("Decode(work_grant v2) err = %v; want refused naming version 2", err)
+	}
+}
