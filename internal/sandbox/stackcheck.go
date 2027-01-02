@@ -249,6 +249,10 @@ func (m *Manager) SetAdmit(a Admitter) { m.cfg.Admit = a }
 // before any ticket starts.
 func (m *Manager) SetDisk(g *disk.Guard) { m.cfg.Disk = g }
 
+// Healthy is sb's stack as this manager brought it up, with all a check in
+// it needs: a worker writes it down for its agents' stack_test.
+func (m *Manager) Healthy(sb Sandbox) StackStatus { return m.status(sb, HealthHealthy, "") }
+
 // status is the stack event body for sb in the given health.
 func (m *Manager) status(sb Sandbox, health, reason string) StackStatus {
 	st := StackStatus{Project: sb.Project, Health: health, Reason: reason, Dir: sb.Dir, ComposeFile: m.composeFile(sb.Project)}

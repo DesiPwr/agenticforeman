@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http/httptest"
@@ -58,8 +59,9 @@ func (d *stackDocker) called(part string) bool {
 // oneTurn is a builder that writes and commits a file in its worktree and
 // reports done, keeping each request.
 type oneTurn struct {
-	mu   sync.Mutex
-	reqs []runtime.Request
+	mu    sync.Mutex
+	reqs  []runtime.Request
+	stack []byte // the ticket's stack file, as it was during the last turn
 }
 
 func (*oneTurn) Name() string                       { return "fake" }
@@ -67,6 +69,7 @@ func (*oneTurn) Capabilities() []runtime.Capability { return nil }
 func (b *oneTurn) Start(_ context.Context, req runtime.Request) (runtime.Result, error) {
 	b.mu.Lock()
 	b.reqs = append(b.reqs, req)
+	b.stack, _ = os.ReadFile(filepath.Join(req.Dir, "..", "..", "stack.json"))
 	b.mu.Unlock()
 	if err := os.WriteFile(filepath.Join(req.Dir, "widgets.txt"), []byte("widgets\n"), 0o600); err != nil {
 		return runtime.Result{}, err //nolint:wrapcheck // a test fake
@@ -147,13 +150,30 @@ func TestAStackedTicketBuildsWithItsStackOnTheWorker(t *testing.T) {
 		t.Errorf("events = %v; want the stack and its in-stack check recorded on the conductor", kinds)
 	}
 	builder.mu.Lock()
-	first := builder.reqs[0]
+	first, stack := builder.reqs[0], builder.stack
 	builder.mu.Unlock()
+	checkStackFile(t, stack)
 	if !strings.Contains(first.Prompt, "Docker Compose project w") || !strings.Contains(first.Dir, filepath.Join("trees", "dev-7")) {
 		t.Errorf("builder got dir %s and prompt:\n%s\nwant the stack's worktree and its project", first.Dir, first.Prompt)
 	}
 	if !docker.called("down --volumes") {
 		t.Error("the ticket's stack was left up once its work here ended")
+	}
+}
+
+// checkStackFile checks the stack file a worker wrote for its agents' hub
+// names what one test in the stack needs: without the Compose file, Docker
+// reads the worktree as one and every stack_test fails.
+func checkStackFile(t *testing.T, raw []byte) {
+	t.Helper()
+	var f StackFile
+	if err := json.Unmarshal(raw, &f); err != nil {
+		t.Fatalf("read the stack file %q: %v", raw, err)
+	}
+	st := f.Stack
+	if filepath.Base(st.ComposeFile) != "wlease123-dev-7.json" || st.Project != "wlease123-dev-7" || st.Health != sandbox.HealthHealthy ||
+		!st.InStack || st.RunnerImage != "afm-runner:1" || st.TestCommand != "go test -run {test} {package}" || st.Timeout != time.Minute {
+		t.Errorf("stack file = %+v; want the stack as the worker brought it up, with its Compose file", st)
 	}
 }
 

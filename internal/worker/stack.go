@@ -138,6 +138,9 @@ func stackOf(s *workerproto.StackSpec, timeout time.Duration, pack string) *sand
 // writeStackFile writes the stack's record for the agents' hub.
 func (j *job) writeStackFile(path string) error {
 	st := sandbox.StackStatus{Project: j.sb.Project, Health: sandbox.HealthHealthy, Dir: j.sb.Dir, InStack: j.sb.InStack}
+	if j.mgr != nil {
+		st = j.mgr.Healthy(j.sb)
+	}
 	if j.g.Stack != nil {
 		st.TestCommand = j.g.Stack.TestCommand
 		st.Timeout = j.g.Gate.CheckTimeout
