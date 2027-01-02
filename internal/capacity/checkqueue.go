@@ -33,6 +33,10 @@ const DefaultCoreMargin = 1.0
 // again when nothing in the queue changed.
 const DefaultQueueEvery = 5 * time.Second
 
+// checkAgePriority is when waiting outweighs a ticket's normal priority,
+// so a steady stream of higher-ranked checks cannot starve an older one.
+const checkAgePriority = 10 * time.Minute
+
 // DefaultRemoteHold is how long a worker's admitted check holds its room
 // when the worker never says it ended, as when the worker went away.
 const DefaultRemoteHold = 3 * time.Hour
@@ -56,8 +60,8 @@ type MachineRoom struct {
 	DockerFree int64
 }
 
-// Rank is a waiting check's place: a ticket with an open pull request goes
-// first, then the run's build order, lowest first.
+// Rank is a waiting check's normal place: a ticket with an open pull
+// request goes first, then the run's build order, lowest first.
 type Rank struct {
 	OpenPR bool
 	Order  int
@@ -71,6 +75,23 @@ func (r Rank) compare(o Rank) int {
 		return 1
 	}
 	return cmp.Compare(r.Order, o.Order)
+}
+
+// compareWaiting is the priority shared by local and ledger queues. Once
+// a check has waited long enough, the oldest goes first regardless of rank.
+func compareWaiting(now time.Time, a Rank, since time.Time, b Rank, otherSince time.Time) int {
+	aged := !since.IsZero() && now.Sub(since) >= checkAgePriority
+	otherAged := !otherSince.IsZero() && now.Sub(otherSince) >= checkAgePriority
+	switch {
+	case aged && otherAged:
+		return since.Compare(otherSince)
+	case aged:
+		return -1
+	case otherAged:
+		return 1
+	default:
+		return a.compare(b)
+	}
 }
 
 // CheckAsk is one check asking to run: its machine, its ticket's run, repo
@@ -303,7 +324,8 @@ func (q *CheckQueue) expire() {
 // admit says why w may not run now, "" when it may. Only the first waiting
 // check of its machine may start, so the order holds.
 func (q *CheckQueue) admit(ctx context.Context, w *queued) string {
-	if head := q.head(w.ask.Machine); head != w {
+	now := q.cfg.Now()
+	if head := q.head(w.ask.Machine, now); head != w {
 		return fmt.Sprintf("%s's %s goes first", head.ask.Key, head.ask.Check)
 	}
 	room, err := q.room(ctx, w.ask.Machine)
@@ -319,7 +341,7 @@ func (q *CheckQueue) admit(ctx context.Context, w *queued) string {
 		// Another queue's waiting check that goes first starts first, so
 		// the order holds across every queue on the machine.
 		for _, o := range waiting {
-			if o.before(me) {
+			if o.before(me, now) {
 				why = fmt.Sprintf("%s's %s goes first", o.Key, o.Check)
 				return false
 			}
@@ -351,13 +373,13 @@ func (q *CheckQueue) room(ctx context.Context, machine string) (MachineRoom, err
 }
 
 // head is the first waiting check on machine.
-func (q *CheckQueue) head(machine string) *queued {
+func (q *CheckQueue) head(machine string, now time.Time) *queued {
 	var best *queued
 	for _, w := range q.waiting {
 		if w.ask.Machine != machine {
 			continue
 		}
-		if best == nil || cmp.Or(w.rank.compare(best.rank), cmp.Compare(w.seq, best.seq)) < 0 {
+		if best == nil || cmp.Or(compareWaiting(now, w.rank, w.since, best.rank, best.since), cmp.Compare(w.seq, best.seq)) < 0 {
 			best = w
 		}
 	}
