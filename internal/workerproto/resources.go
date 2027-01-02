@@ -24,8 +24,9 @@ const (
 // (FiguresOf), so the two never disagree.
 //
 // It carries figures only. Agents and stacks are named by afm's agent
-// names and ticket keys; no file name, other program or anything else
-// from the machine is sent, and decoding refuses any field not here.
+// names and ticket keys, and checks by the start of their lease; no file
+// name, other program or anything else from the machine is sent, and
+// decoding refuses any field not here.
 type Resources struct {
 	Machine string    `json:"machine"`
 	At      time.Time `json:"at"`
@@ -47,6 +48,10 @@ type Resources struct {
 	DockerUsedMB  int     `json:"docker_used_mb"`
 	Agents        []Share `json:"agents"`
 	Stacks        []Share `json:"stacks"`
+	// Checks are what the in-stack checks running under a lease use of
+	// DockerUsedMB, read with it. It is left out when none runs, and by an
+	// older worker, whose checks are then held at their whole peaks.
+	Checks []CheckMemory `json:"checks,omitempty"`
 	// Power is PowerMains, PowerBattery or PowerUnknown; BatteryPercent is
 	// -1 when unknown.
 	Power          string `json:"power"`
@@ -85,4 +90,13 @@ type Share struct {
 	Name       string  `json:"name"`
 	CPUPercent float64 `json:"cpu_percent"`
 	MemoryMB   int     `json:"memory_mb"`
+}
+
+// CheckMemory is one running in-stack check's container and the memory it
+// uses. Lease is the start of the lease it runs under, as its stack's name
+// holds it: the worker may serve other conductors, whose tickets are not
+// named to this one.
+type CheckMemory struct {
+	Lease    string `json:"lease"`
+	MemoryMB int    `json:"memory_mb"`
 }

@@ -28,6 +28,21 @@ type StackFile struct {
 	Stack sandbox.StackStatus `json:"stack"`
 }
 
+// leaseRun starts the run name of a leased ticket's sandbox, before its
+// lease's tag; a conductor's own runs are named otherwise.
+const leaseRun = "w"
+
+// LeaseTag is the start of a lease, as its ticket's stack is named by.
+func LeaseTag(lease string) string { return strings.ToLower(shortLease(lease)) }
+
+// LeaseTagOf is the tag of the lease a stack runs under, from its Compose
+// project, and false for a stack no lease brought up.
+func LeaseTagOf(project string) (string, bool) {
+	rest, ok := strings.CutPrefix(project, leaseRun)
+	tag, _, dash := strings.Cut(rest, "-")
+	return tag, ok && dash && tag != ""
+}
+
 // prepareStack makes the ticket's worktree and brings its stack up as the
 // conductor does, through a sandbox manager over a clone of the remote:
 // the stack is the repo's, from the worktree, and its every step is
@@ -44,7 +59,7 @@ func (j *job) prepareStack(ctx context.Context, root string) error {
 	}
 	mgr, err := sandbox.New(sandbox.Config{
 		Repo: clone, Root: filepath.Join(root, "trees"), Base: j.g.Plan.Base, Remote: "origin",
-		Run: "w" + strings.ToLower(shortLease(j.g.Lease)), Stack: stackOf(j.g.Stack, j.g.Gate.CheckTimeout, j.w.cfg.Pack),
+		Run: leaseRun + LeaseTag(j.g.Lease), Stack: stackOf(j.g.Stack, j.g.Gate.CheckTimeout, j.w.cfg.Pack),
 		Docker: j.w.cfg.Docker, Log: j.w.log,
 		Record: func(ctx context.Context, _, kind, body string) {
 			if _, err := j.remote.AppendEvent(ctx, eventOf(kind, body)); err != nil {

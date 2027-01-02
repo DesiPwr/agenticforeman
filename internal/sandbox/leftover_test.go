@@ -135,3 +135,19 @@ func TestStackCheckCancelledRemovesItsContainerAndKeepsTheStack(t *testing.T) {
 		t.Errorf("recorded %+v, want the check recorded as cancelled", rc)
 	}
 }
+
+// A check's container is known by its name, whatever its stack's project.
+func TestCheckProject(t *testing.T) {
+	t.Parallel()
+	for container, want := range map[string]string{
+		checkContainer("afm17-dev-1", time.Unix(1795000000, 0)): "afm17-dev-1",
+		"afm17-acme-web-dev-1-afm-check-2":                      "afm17-acme-web-dev-1",
+		"afm17-dev-1-afm-ns-1":                                  "",
+		"afm17-dev-1-afm-check-run":                             "",
+		"-afm-check-1":                                          "",
+	} {
+		if got, ok := CheckProject(container); got != want || ok != (want != "") {
+			t.Errorf("CheckProject(%q) = %q, %v; want %q", container, got, ok, want)
+		}
+	}
+}

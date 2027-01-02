@@ -17,9 +17,9 @@ import (
 // waits in the conductor's queue for the machine it runs on and starts only
 // when what it was measured to use fits in that machine's room: its cores
 // under the machine's cores less a margin, beside the checks running there,
-// and its memory peak in Docker's free memory less theirs. Before the
-// waiting, check_timeout and the agent's turn clock have not started: the
-// check's own timeout begins when it runs.
+// and its memory peak in Docker's free memory less what they may still grow
+// by. Before the waiting, check_timeout and the agent's turn clock have not
+// started: the check's own timeout begins when it runs.
 
 // CheckRoom is the reason a ticket waits in the check queue, as its
 // capacity_waiting event names the check.
@@ -50,10 +50,21 @@ type CheckUse struct {
 func (u CheckUse) Measured() bool { return u.CoresAvg > 0 || u.CoresPeak > 0 || u.MemoryPeak > 0 }
 
 // MachineRoom is what a machine has for checks: its cores and Docker's free
-// memory in bytes, Unknown when Docker was not read.
+// memory in bytes, Unknown when Docker was not read. Checks are what the
+// checks running there used in the same reading, so DockerFree leaves it
+// out; one not listed is taken to use nothing yet.
 type MachineRoom struct {
 	Cores      int
 	DockerFree int64
+	Checks     []RunningMemory
+}
+
+// RunningMemory is the memory in bytes one running check's container uses,
+// the container its memory peak is measured on. Stack names the ticket's
+// stack it runs in, as the check's CheckAsk does.
+type RunningMemory struct {
+	Stack string
+	Used  int64
 }
 
 // Rank is a waiting check's place: a ticket with an open pull request goes
@@ -75,7 +86,9 @@ func (r Rank) compare(o Rank) int {
 
 // CheckAsk is one check asking to run: its machine, its ticket's run, repo
 // and key, and the check's name. ID names the ask across a worker's polls;
-// an empty one is given one by Admit.
+// an empty one is given one by Admit. Stack names the ticket's stack on the
+// machine, as the machine's room names it for a running check; with none,
+// what the check uses is not known.
 type CheckAsk struct {
 	ID      string `json:"id"`
 	Machine string `json:"machine"`
@@ -83,6 +96,7 @@ type CheckAsk struct {
 	Repo    string `json:"repo"`
 	Key     string `json:"key"`
 	Check   string `json:"check"`
+	Stack   string `json:"stack,omitempty"`
 }
 
 // Release ends an admitted check, with what it measured, freeing its room.
@@ -335,8 +349,8 @@ func (q *CheckQueue) admit(ctx context.Context, w *queued) string {
 
 // entry is w as the ledger keeps it.
 func (q *CheckQueue) entry(w *queued) LedgerEntry {
-	return LedgerEntry{Owner: q.cfg.Shared.Owner, PID: q.cfg.Shared.self(), ID: w.ask.ID, Key: w.ask.Key, Check: w.ask.Check, CoresAvg: w.use.CoresAvg,
-		MemoryPeak: w.use.MemoryPeak, Measured: w.use.Measured(), OpenPR: w.rank.OpenPR, Order: w.rank.Order, Since: w.since}
+	return LedgerEntry{Owner: q.cfg.Shared.Owner, PID: q.cfg.Shared.self(), ID: w.ask.ID, Key: w.ask.Key, Check: w.ask.Check, Stack: w.ask.Stack,
+		CoresAvg: w.use.CoresAvg, MemoryPeak: w.use.MemoryPeak, Measured: w.use.Measured(), OpenPR: w.rank.OpenPR, Order: w.rank.Order, Since: w.since}
 }
 
 func (q *CheckQueue) room(ctx context.Context, machine string) (MachineRoom, error) {
@@ -369,7 +383,7 @@ func (q *CheckQueue) runningOn(machine string) []runningCheck {
 	var out []runningCheck
 	for _, r := range q.running {
 		if r.ask.Machine == machine {
-			out = append(out, runningCheck{key: r.ask.Key, check: r.ask.Check, use: r.use, seq: r.seq})
+			out = append(out, runningCheck{key: r.ask.Key, check: r.ask.Check, stack: r.ask.Stack, use: r.use, seq: r.seq})
 		}
 	}
 	slices.SortFunc(out, func(a, b runningCheck) int { return cmp.Compare(a.seq, b.seq) })
@@ -379,9 +393,9 @@ func (q *CheckQueue) runningOn(machine string) []runningCheck {
 // runningCheck is a check that holds room on a machine, this server's or
 // another's.
 type runningCheck struct {
-	key, check string
-	use        CheckUse
-	seq        int
+	key, check, stack string
+	use               CheckUse
+	seq               int
 }
 
 func fromLedger(es []LedgerEntry) []runningCheck {
@@ -391,7 +405,7 @@ func fromLedger(es []LedgerEntry) []runningCheck {
 		if !e.Measured {
 			use = CheckUse{}
 		}
-		out = append(out, runningCheck{key: e.Key, check: e.Check, use: use})
+		out = append(out, runningCheck{key: e.Key, check: e.Check, stack: e.Stack, use: use})
 	}
 	return out
 }
@@ -401,7 +415,7 @@ func fromLedger(es []LedgerEntry) []runningCheck {
 // beside one. A check alone that needs more cores than the machine keeps
 // for checks runs anyway, as nothing afm runs would free more; Docker's
 // memory it must fit, since stacks there may stop. Each running check
-// holds its measured peak, as Docker's reading may not yet show it.
+// holds what it may still grow by, as Docker's reading does not show it.
 func fits(w *queued, running []runningCheck, room MachineRoom, coreMargin float64, memMargin int64) string {
 	if !w.use.Measured() {
 		if len(running) == 0 {
@@ -410,24 +424,60 @@ func fits(w *queued, running []runningCheck, room MachineRoom, coreMargin float6
 		return fmt.Sprintf("%s has not been measured, so it runs alone the first time, after the %d running there end", w.ask.Check, len(running))
 	}
 	var cores float64
-	var mem int64
 	for _, r := range running {
 		if !r.use.Measured() {
 			return fmt.Sprintf("%s's %s runs alone there the first time", r.key, r.check)
 		}
 		cores += r.use.CoresAvg
-		mem += r.use.MemoryPeak
 	}
 	if budget := float64(room.Cores) - coreMargin; len(running) > 0 && room.Cores > 0 && cores+w.use.CoresAvg > budget {
 		return fmt.Sprintf("it needs %.1f cores and the %d running checks use %.1f, over the %.1f of %d cores kept for checks",
 			w.use.CoresAvg, len(running), cores, budget, room.Cores)
 	}
 	if room.DockerFree != Unknown {
+		mem := stillToTake(running, room.Checks)
 		if after := room.DockerFree - mem - w.use.MemoryPeak; after < memMargin {
-			return fmt.Sprintf("it needs %s of Docker's memory and %s is free, %s of it held by the running checks, with %s kept spare",
+			return fmt.Sprintf("it needs %s of Docker's memory and %s is free, of which the running checks may still take %s, with %s kept spare",
 				resources.FormatBytes(w.use.MemoryPeak), resources.FormatBytes(max(room.DockerFree, 0)),
 				resources.FormatBytes(mem), resources.FormatBytes(memMargin))
 		}
 	}
 	return ""
+}
+
+// stillToTake is the memory the running checks may still grow by: each its
+// measured peak less what it uses now, as Docker's free memory already
+// leaves that out. A check not among used, as one just started, holds its
+// whole peak, and one over its peak nothing, which frees none of another's.
+func stillToTake(running []runningCheck, used []RunningMemory) int64 {
+	peaks, uses := map[string][]int64{}, map[string][]int64{}
+	for _, r := range running {
+		peaks[r.stack] = append(peaks[r.stack], r.use.MemoryPeak)
+	}
+	for _, u := range used {
+		if u.Stack != "" {
+			uses[u.Stack] = append(uses[u.Stack], u.Used)
+		}
+	}
+	var sum int64
+	for stack, ps := range peaks {
+		sum += mostToTake(ps, uses[stack])
+	}
+	return sum
+}
+
+// mostToTake is the most the checks of one stack may still grow by. Which
+// container is whose is not known there, so the largest peak is taken to
+// use the least: no other pairing holds more.
+func mostToTake(peaks, uses []int64) int64 {
+	slices.SortFunc(peaks, func(a, b int64) int { return cmp.Compare(b, a) })
+	slices.Sort(uses)
+	var sum int64
+	for i, p := range peaks {
+		if i < len(uses) {
+			p -= uses[i]
+		}
+		sum += max(p, 0)
+	}
+	return sum
 }

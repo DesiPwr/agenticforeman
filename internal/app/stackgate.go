@@ -7,6 +7,7 @@ import (
 	"github.com/DesiPwr/agenticforeman/internal/cli"
 	"github.com/DesiPwr/agenticforeman/internal/pack"
 	"github.com/DesiPwr/agenticforeman/internal/resources"
+	"github.com/DesiPwr/agenticforeman/internal/sandbox"
 	"github.com/DesiPwr/agenticforeman/internal/store"
 )
 
@@ -43,5 +44,17 @@ func (dockerReader) ReadDocker(ctx context.Context) (capacity.DockerMemory, erro
 	if err != nil {
 		return capacity.DockerMemory{}, err //nolint:wrapcheck // docker errors name the command
 	}
-	return capacity.DockerMemory{Total: m.TotalBytes, Used: m.UsedBytes}, nil
+	return capacity.DockerMemory{Total: m.TotalBytes, Used: m.UsedBytes, Checks: checksIn(m)}, nil
+}
+
+// checksIn are the in-stack checks' containers in m, each under its stack's
+// Compose project.
+func checksIn(m resources.DockerMemory) []capacity.RunningMemory {
+	var out []capacity.RunningMemory
+	for _, c := range m.Containers {
+		if project, ok := sandbox.CheckProject(c.Name); ok {
+			out = append(out, capacity.RunningMemory{Stack: project, Used: c.Bytes})
+		}
+	}
+	return out
 }

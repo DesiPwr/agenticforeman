@@ -21,7 +21,7 @@ func TestSampleReadsDocker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d := got.Machine.Docker; d == nil || *d != (DockerMemory{TotalBytes: 8 << 30, UsedBytes: 3 << 30}) {
+	if d := got.Machine.Docker; d == nil || d.TotalBytes != 8<<30 || d.UsedBytes != 3<<30 {
 		t.Errorf("Docker = %+v, want 8 GiB with 3 used", d)
 	}
 }

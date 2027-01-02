@@ -96,7 +96,7 @@ func runCheck(ctx context.Context, d Docker, st StackStatus, name, command strin
 	every time.Duration) CheckRun {
 	start := now()
 	rc := CheckRun{Name: name, Command: command, At: start, ImageChanged: repin(ctx, d, st)}
-	container := fmt.Sprintf("%s-%s-%d", st.Project, checkService, start.UnixNano())
+	container := checkContainer(st.Project, start)
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	measured := measure(cctx, d, container, every)

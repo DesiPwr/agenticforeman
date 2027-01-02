@@ -24,6 +24,7 @@ export interface Resources {
   docker_used_mb: number;
   agents: Share[];
   stacks: Share[];
+  checks?: { lease: string; memory_mb: number }[]; // missing when none runs, and from an older worker
   power: "mains" | "battery" | "unknown" | (string & {});
   battery_percent: number;
   woke_at: string;
