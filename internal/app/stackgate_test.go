@@ -26,7 +26,7 @@ func TestStackGateReadsDockerForARunWithAStack(t *testing.T) {
 	if n := g.StackPeak(ctx); n != 0 {
 		t.Errorf("peak before any was measured = %d, want 0", n)
 	}
-	if err := f.b.st.RecordStackPeak(ctx, "acme/pipes", 6<<30); err != nil {
+	if err := f.b.st.RecordStackPeak(ctx, "acme/pipes", "one", 6<<30); err != nil {
 		t.Fatal(err)
 	}
 	if n := g.StackPeak(ctx); n != 6<<30 {

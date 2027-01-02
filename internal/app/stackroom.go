@@ -76,14 +76,14 @@ func (s stackRoom) warnings(ctx context.Context, recipes []pack.Recipe, measured
 	return out
 }
 
-// recordPeak keeps a measured stack peak for repo, so later runs plan for
-// it. Failing to keep it only costs that plan, so it is logged, not
-// returned.
-func recordPeak(ctx context.Context, st *store.Store, repo string, peak int64, warn func(msg string, args ...any)) {
+// recordPeak keeps the measured peak of one stack of repo, so later runs
+// plan for it. Failing to keep it only costs that plan, so it is logged,
+// not returned.
+func recordPeak(ctx context.Context, st *store.Store, repo, stack string, peak int64, warn func(msg string, args ...any)) {
 	if st == nil || repo == "" || peak <= 0 {
 		return
 	}
-	if err := st.RecordStackPeak(context.WithoutCancel(ctx), repo, peak); err != nil && !errors.Is(err, context.Canceled) {
+	if err := st.RecordStackPeak(context.WithoutCancel(ctx), repo, stack, peak); err != nil && !errors.Is(err, context.Canceled) {
 		warn("record stack peak", "repo", repo, "err", err)
 	}
 }

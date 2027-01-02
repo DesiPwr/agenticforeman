@@ -3,6 +3,8 @@ package resources
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/DesiPwr/agenticforeman/internal/disk"
@@ -63,11 +65,12 @@ func TestSampleReadsTheDisks(t *testing.T) {
 	}
 }
 
-// A run records the largest stack it has seen, each time it grows, so the
-// next run's capacity checks know the recipe's real need.
+// A run records each ticket's stack, each time it grows, so the capacity
+// checks know the recipe's real need, and a stack smaller than another still
+// shows what it took.
 func TestSampleReportsEachNewStackPeak(t *testing.T) {
 	use := map[string]Usage{"p1": {MemoryBytes: 2 << 30}, "p2": {MemoryBytes: 3 << 30}}
-	var peaks []int64
+	var peaks []string
 	s := newTestSampler(t, Config{
 		Procs:  fakeProcs{},
 		Events: &fakeEvents{},
@@ -75,7 +78,9 @@ func TestSampleReportsEachNewStackPeak(t *testing.T) {
 		Projects: func(context.Context) (map[string]string, error) {
 			return map[string]string{"A-1": "p1", "A-2": "p2"}, nil
 		},
-		StackPeak: func(_ context.Context, n int64) { peaks = append(peaks, n) },
+		StackPeak: func(_ context.Context, stack string, n int64) {
+			peaks = append(peaks, fmt.Sprintf("%s %d", stack, n>>30))
+		},
 	})
 	for _, p2 := range []int64{3 << 30, 2 << 30, 4 << 30} {
 		use["p2"] = Usage{MemoryBytes: p2}
@@ -83,7 +88,8 @@ func TestSampleReportsEachNewStackPeak(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(peaks) != 2 || peaks[0] != 3<<30 || peaks[1] != 4<<30 {
-		t.Errorf("peaks reported %v, want 3 GiB then 4 GiB", peaks)
+	slices.Sort(peaks)
+	if want := []string{"p1 2", "p2 3", "p2 4"}; !slices.Equal(peaks, want) {
+		t.Errorf("peaks reported %q, want %q in GiB", peaks, want)
 	}
 }

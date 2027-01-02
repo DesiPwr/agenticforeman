@@ -58,7 +58,7 @@ func (b *backend) TryStack(ctx context.Context, t api.TryOptions, step func(api.
 	// The peak is kept for the repo, so a run of it plans for what its
 	// stack really takes; a try with no recipe and no repo has none.
 	recipe.Repo = cmp.Or(o.GitHubRepo, recipe.Repo)
-	recordPeak(ctx, b.st, recipe.Repo, res.PeakMemory, b.cfg.Log.Warn)
+	recordPeak(ctx, b.st, recipe.Repo, key, res.PeakMemory, b.cfg.Log.Warn)
 	out.Warnings = b.stackRoom().warnings(ctx, []pack.Recipe{recipe}, res.PeakMemory)
 	return out, nil
 }

@@ -977,8 +977,10 @@ the host network, runs privileged or publishes a fixed host port; it names each 
 recipe. A pack with no recipes behaves as before and needs no Docker to check.
 
 `memory` is one ticket stack's expected peak, written as Docker writes sizes (`6g`, `512m`). afm
-also keeps the largest stack it has measured for each repo, from `afm stack try` and from runs, and
-plans for whichever is larger. Docker on a Mac runs in a VM capped below the Mac's memory, so
+also keeps the peak of each stack it has measured for a repo, from `afm stack try` and from runs, and
+plans for whichever is larger, the recipe's figure or the largest recent stack: those whose peak is
+under 6 hours old and the 10 latest before them. So a larger stack counts at once, and an unusual one
+is forgotten after 10 newer stacks. Docker on a Mac runs in a VM capped below the Mac's memory, so
 before each ticket's stack a run reads Docker's limit and what running containers use (`docker
 info`, `docker stats`), and the ticket waits, with the reason on the board, while its stack would
 leave less than 512 MiB free. `afm stack try` and `afm pack check` warn when a recipe needs more

@@ -87,7 +87,7 @@ func runSampler(st *store.Store, runID int64, d samplerDeps) (*resources.Sampler
 }
 
 // sampleStacks has cfg read the run's tickets' stacks and Docker's memory,
-// and keep each new stack peak for the run's repo.
+// and keep each stack's peak for the run's repo.
 func sampleStacks(cfg *resources.Config, st *store.Store, runID int64, d samplerDeps) {
 	cfg.Stacks = d.Stacks
 	if cfg.Stacks == nil {
@@ -98,7 +98,9 @@ func sampleStacks(cfg *resources.Config, st *store.Store, runID int64, d sampler
 		cfg.Docker = resources.Docker{}.Memory
 	}
 	log := cmp.Or(d.Log, slog.New(slog.DiscardHandler))
-	cfg.StackPeak = func(ctx context.Context, n int64) { recordPeak(ctx, st, d.Repo, n, log.Warn) }
+	cfg.StackPeak = func(ctx context.Context, stack string, n int64) {
+		recordPeak(ctx, st, d.Repo, stack, n, log.Warn)
+	}
 	cfg.Projects = func(ctx context.Context) (map[string]string, error) {
 		r, err := st.GetRun(ctx, runID)
 		if err != nil {

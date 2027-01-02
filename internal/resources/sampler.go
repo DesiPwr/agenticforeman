@@ -64,9 +64,10 @@ type Config struct {
 	CPUs        int                              // default the machine's
 	MemoryTotal func(context.Context) int64      // default MemoryTotal
 	// Docker reads Docker's limit and use; nil reads none. StackPeak is
-	// told each time one ticket's stack is larger than any seen before.
+	// told each time a ticket's stack, named by its Compose project, is
+	// larger than that stack was seen before.
 	Docker    func(context.Context) (DockerMemory, error)
-	StackPeak func(ctx context.Context, bytes int64)
+	StackPeak func(ctx context.Context, stack string, bytes int64)
 	// Disk reads free space on the host and in Docker; nil reads none.
 	Disk func(context.Context) (disk.Space, error)
 	Log  *slog.Logger
@@ -76,10 +77,10 @@ type Config struct {
 type Sampler struct {
 	cfg Config
 
-	mu        sync.Mutex
-	memTotal  int64
-	taken     int
-	stackPeak int64
+	mu         sync.Mutex
+	memTotal   int64
+	taken      int
+	stackPeaks map[string]int64 // by Compose project
 }
 
 // NewSampler checks cfg and fills in its defaults.
@@ -106,7 +107,7 @@ func NewSampler(cfg Config) (*Sampler, error) {
 	if cfg.Log == nil {
 		cfg.Log = slog.New(slog.DiscardHandler)
 	}
-	return &Sampler{cfg: cfg}, nil
+	return &Sampler{cfg: cfg, stackPeaks: map[string]int64{}}, nil
 }
 
 // Run samples at once, then every interval, until ctx ends. A failed
@@ -144,7 +145,7 @@ func (s *Sampler) Sample(ctx context.Context) (Sample, error) {
 	out.Plan = s.plan(out.At)
 	dockerErr := s.docker(ctx, &out.Machine)
 	diskErr := s.disk(ctx, &out.Machine)
-	s.notePeak(ctx, out.Tickets)
+	s.notePeaks(ctx, out.Tickets)
 	if err := s.record(ctx, out); err != nil {
 		return out, errors.Join(stackErr, dockerErr, diskErr, err)
 	}
@@ -177,24 +178,30 @@ func (s *Sampler) docker(ctx context.Context, m *Machine) error {
 	return nil
 }
 
-// notePeak tells StackPeak of a ticket stack larger than any seen before.
-func (s *Sampler) notePeak(ctx context.Context, tickets []TicketUsage) {
+// notePeaks tells StackPeak of each ticket stack larger than it was seen
+// before. Each stack is told of, not only the largest yet: the smaller ones
+// are what show that an unusual one was unusual.
+func (s *Sampler) notePeaks(ctx context.Context, tickets []TicketUsage) {
 	if s.cfg.StackPeak == nil {
 		return
 	}
-	var top int64
 	for _, t := range tickets {
-		top = max(top, t.Stack.MemoryBytes)
+		if s.grew(t.Project, t.Stack.MemoryBytes) {
+			s.cfg.StackPeak(ctx, t.Project, t.Stack.MemoryBytes)
+		}
 	}
+}
+
+// grew keeps bytes as the stack's peak when it is its largest yet, and says
+// whether it was.
+func (s *Sampler) grew(stack string, bytes int64) bool {
 	s.mu.Lock()
-	grew := top > s.stackPeak
-	if grew {
-		s.stackPeak = top
+	defer s.mu.Unlock()
+	if bytes <= s.stackPeaks[stack] {
+		return false
 	}
-	s.mu.Unlock()
-	if grew {
-		s.cfg.StackPeak(ctx, top)
-	}
+	s.stackPeaks[stack] = bytes
+	return true
 }
 
 // byTicket is a sample's tickets as they are found.
